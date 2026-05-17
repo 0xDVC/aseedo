@@ -1,0 +1,148 @@
+# https://github.com/0xDVC/aseedo
+
+name: Bug / unexpected behavior
+description: >-
+  Report incorrect behavior, crashes, or protocol/UI issues. Maintainers may apply
+  the needs-confirmation label while triaging.
+title: "<short summary>"
+labels: ["needs-confirmation"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        > [!IMPORTANT]
+        > Read [CONTRIBUTING](https://github.com/0xDVC/aseedo/blob/main/CONTRIBUTING.md) and the [README](https://github.com/0xDVC/aseedo/blob/main/README.md) (roadmap & setup) if your report touches the graph or canvas. Search [**open and closed Issues**](https://github.com/0xDVC/aseedo/issues?q=sort%3Areactions-desc) (and **Discussions**, if enabled) before filing.
+
+  - type: markdown
+    attributes:
+      value: "# Issue Details"
+
+  - type: textarea
+    attributes:
+      label: Issue Description
+      description: |
+        Describe the problem. Include anything that helps triage in one round:
+
+        - **Graph / server:** what command or API path, session shape, or `graph:*` message is involved.
+        - **Canvas / UI:** browser and rough steps; screenshots or a short recording if useful.
+        - **Regression:** link the previous Issue, Discussion, PR, or commit if you know it.
+
+        > [!TIP]
+        > **What to attach when it fits:**
+        > - **Web / Excalidraw:** browser + version, and devtools **Console** errors if any.
+        > - **WebSocket / protocol:** redacted excerpt of server log around the failure (and client console if relevant).
+        > - **Transcription / mic:** whether you use local Moonshine, OpenAI Realtime, or trivial mode; relevant env vars **without** API keys.
+        > - **Build / Go:** failing command, `go version`, and the full error output.
+      placeholder: |
+        When I … I see … (related: #123 if any)
+    validations:
+      required: true
+
+  - type: textarea
+    attributes:
+      label: Expected Behavior
+      description: |
+        What should happen? Link project docs if something is specified there.
+      placeholder: |
+        The server should … / The canvas should …
+    validations:
+      required: true
+
+  - type: textarea
+    attributes:
+      label: Actual Behavior
+      description: |
+        What happens instead? If the gap vs expected is subtle, say so explicitly.
+      placeholder: |
+        Instead, …
+    validations:
+      required: true
+
+  - type: textarea
+    attributes:
+      label: Reproduction Steps
+      description: |
+        Numbered steps someone else can follow from a clean clone (or say what differs in your setup).
+      placeholder: |
+        1. …
+        2. …
+        3. …
+    validations:
+      required: true
+
+  - type: textarea
+    attributes:
+      label: Server / browser logs
+      description: |
+        Server stdout/stderr around the issue, and/or browser console output. **Remove secrets** (API keys, tokens).
+      render: text
+
+  - type: textarea
+    attributes:
+      label: Toolchain and run info
+      description: |
+        Paste **`go version`**, how you start the server (exact command), and—if UI-related—**browser + version**. Optionally include `git rev-parse HEAD` for the commit you built from.
+      placeholder: |
+        go version go1.24 …
+
+        go run ./cmd/server
+        # or: ASEEDO_PORT=3210 go run …
+
+        Browser: Firefox 128 (only if relevant)
+      render: text
+    validations:
+      required: true
+
+  - type: input
+    attributes:
+      label: OS
+      description: Operating system name and version (server machine and, if different, client).
+      placeholder: macOS 15.x / Ubuntu 24.04
+    validations:
+      required: true
+
+  - type: textarea
+    attributes:
+      label: Minimal settings / environment
+      description: |
+        Smallest **`~/.config/aseedo/settings.json`** snippet and/or **`ASEEDO_*`** (and related) env vars needed to reproduce. **Omit secrets.** If removing a line still reproduces, drop that line.
+      placeholder: |
+        {
+          "example": true
+        }
+
+        ASEEDO_PORT=3210
+        # no API keys in this field
+      render: json
+    validations:
+      required: true
+
+  - type: textarea
+    attributes:
+      label: Additional relevant configuration
+      description: |
+        Reverse proxy, custom `frontend` build flags, extra tools in the path (Moonshine, etc.), or anything else required beyond the minimum above.
+    validations:
+      required: false
+
+  - type: markdown
+    attributes:
+      value: |
+        # Acknowledgements
+        > [!TIP]
+        > Quick search: [Issues](https://github.com/0xDVC/aseedo/issues?q=sort%3Areactions-desc) · [Discussions](https://github.com/0xDVC/aseedo/discussions?discussions_q=) (if enabled)
+
+  - type: checkboxes
+    attributes:
+      label: "I acknowledge that:"
+      options:
+        - label: >-
+            I have read the [README](https://github.com/0xDVC/aseedo/blob/main/README.md)
+            for setup and roadmap context, and this does not look like a documented limitation or user-error.
+          required: true
+        - label: >-
+            I have searched this repository’s **Issues** (open and closed; and **Discussions** if available) and did not find a duplicate.
+          required: true
+        - label: >-
+            I used the **Preview** tab on text fields, kept logs/settings readable, and put configs or code in fenced code blocks (three backticks on their own lines).
+          required: true

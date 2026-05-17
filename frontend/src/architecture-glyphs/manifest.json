@@ -1,0 +1,148 @@
+{
+  "version": 1,
+  "glyphs": {
+    "generic.box": {
+      "builtin": "placeholder",
+      "defaultSize": { "width": 200, "height": 88 }
+    },
+    "db.cylinder": {
+      "sourceFile": "software-architecture.excalidrawlib",
+      "libraryIndex": 0,
+      "defaultSize": { "width": 120, "height": 80 }
+    },
+    "mq.pipe": {
+      "sourceFile": "software-architecture.excalidrawlib",
+      "libraryIndex": 1,
+      "defaultSize": { "width": 90, "height": 140 }
+    },
+    "cache.diamond": {
+      "sourceFile": "software-architecture.excalidrawlib",
+      "libraryIndex": 2,
+      "defaultSize": { "width": 110, "height": 70 }
+    },
+    "actor.person": {
+      "sourceFile": "software-architecture.excalidrawlib",
+      "libraryIndex": 3,
+      "defaultSize": { "width": 90, "height": 140 }
+    },
+    "client.browser": {
+      "sourceFile": "software-architecture.excalidrawlib",
+      "libraryIndex": 4,
+      "defaultSize": { "width": 100, "height": 120 }
+    },
+    "app.server": {
+      "sourceFile": "software-architecture.excalidrawlib",
+      "libraryIndex": 5,
+      "defaultSize": { "width": 130, "height": 80 }
+    },
+    "client.mobile": {
+      "sourceFile": "software-architecture.excalidrawlib",
+      "libraryIndex": 6,
+      "defaultSize": { "width": 72, "height": 110 }
+    }
+  },
+  "autoIndex": [
+    {
+      "sourceFile": "aws-architecture-icons.excalidrawlib",
+      "prefix": "aws",
+      "stripText": true,
+      "maxFootprint": { "width": 130, "height": 120 }
+    },
+    {
+      "sourceFile": "microsoft-azure-cloud-icons.excalidrawlib",
+      "prefix": "azure",
+      "stripText": true,
+      "maxFootprint": { "width": 140, "height": 120 }
+    },
+    {
+      "sourceFile": "architecture-diagram-components.excalidrawlib",
+      "prefix": "arch",
+      "stripText": true,
+      "maxFootprint": { "width": 160, "height": 120 }
+    },
+    {
+      "sourceFile": "mq.excalidrawlib",
+      "prefix": "mq",
+      "stripText": true,
+      "maxFootprint": { "width": 120, "height": 140 }
+    },
+    {
+      "sourceFile": "some-common-cloud-apps.excalidrawlib",
+      "prefix": "saas",
+      "stripText": true,
+      "maxFootprint": { "width": 120, "height": 90 }
+    }
+  ],
+  "resolve": {
+    "fallback": "generic.box",
+    "byNodeType": {
+      "database": "db.cylinder",
+      "external": "generic.box",
+      "system": "generic.box",
+      "service": "app.server",
+      "component": "generic.box",
+      "client": "client.browser",
+      "queue": "mq.queue",
+      "cache": "cache.diamond",
+      "load_balancer": "aws.elb",
+      "gateway": "aws.api-gateway",
+      "storage": "aws.s3",
+      "worker": "aws.lambda"
+    },
+    "byKeyword": [
+      { "match": ["redis", "memcached", "elasticache"], "glyph": "cache.diamond" },
+      { "match": ["azure cache for redis"], "glyph": "azure.azure-cache-for-redis" },
+      { "match": ["cosmos"], "glyph": "azure.azure-cosmos-db" },
+      { "match": ["kafka", "msk"], "glyph": "aws.managed-streaming-for-apache-kafka" },
+      { "match": ["kinesis"], "glyph": "aws.kinesis" },
+      { "match": ["sqs"], "glyph": "aws.sqs" },
+      { "match": ["sns"], "glyph": "aws.sns" },
+      { "match": ["eventbridge", "event bridge"], "glyph": "aws.eventbridge" },
+      { "match": ["step function"], "glyph": "aws.step-functions" },
+      { "match": ["api gateway"], "glyph": "aws.api-gateway" },
+      { "match": ["cloudfront", "cdn"], "glyph": "aws.cloudfront" },
+      { "match": ["cognito"], "glyph": "aws.cognito" },
+      { "match": ["secrets manager"], "glyph": "aws.secrets-manager" },
+      { "match": ["route 53", "route53", "dns"], "glyph": "aws.route-53" },
+      { "match": ["fargate"], "glyph": "aws.fargate" },
+      { "match": ["eks"], "glyph": "aws.eks" },
+      { "match": ["ecs"], "glyph": "aws.ecs" },
+      { "match": ["lambda"], "glyph": "aws.lambda" },
+      { "match": ["dynamodb", "dynamo"], "glyph": "aws.dynamodb" },
+      { "match": ["s3", "object storage"], "glyph": "aws.s3" },
+      { "match": ["rds", "aurora"], "glyph": "aws.rds" },
+      { "match": ["ec2"], "glyph": "aws.ec2" },
+      { "match": ["redshift"], "glyph": "aws.redshift" },
+      { "match": ["athena"], "glyph": "aws.athena" },
+      { "match": ["glue"], "glyph": "aws.glue" },
+      { "match": ["opensearch", "elasticsearch"], "glyph": "aws.opensearch-service" },
+      { "match": ["postgres", "postgresql"], "glyph": "azure.azure-database-for-postgres" },
+      { "match": ["mysql", "mariadb"], "glyph": "azure.azure-database-for-mysql" },
+      { "match": ["azure sql"], "glyph": "azure.azure-sql-database" },
+      { "match": ["docker", "container"], "glyph": "arch.docker" },
+      { "match": ["slack"], "glyph": "arch.slack" },
+      { "match": ["github"], "glyph": "arch.github" },
+      { "match": ["stripe"], "glyph": "saas.stripe" },
+      { "match": ["wordpress"], "glyph": "saas.wordpress" },
+      { "match": ["queue", "rabbit", "rabbitmq", "pubsub", "nats"], "glyph": "mq.queue" },
+      { "match": ["topic"], "glyph": "mq.topic" },
+      { "match": ["mongo", "mongodb", "sql database", "cassandra", "cockroachdb"], "glyph": "db.cylinder" },
+      { "match": ["mobile", "ios", "android", "phone", "iphone"], "glyph": "client.mobile" },
+      { "match": ["browser", "spa", "frontend", "web", "ui", "website"], "glyph": "client.browser" },
+      { "match": ["user", "person", "actor", "human", "customer", "client"], "glyph": "actor.person" },
+      { "match": ["vpc", "subnet"], "glyph": "arch.vpc" },
+      { "match": ["load balancer", "nginx", "haproxy", "alb", "nlb", "elb", "reverse proxy"], "glyph": "aws.elb" },
+      { "match": ["firewall", "waf"], "glyph": "aws.waf" },
+      { "match": ["cron", "scheduler", "cronjob"], "glyph": "aws.scheduler" },
+      { "match": ["worker", "consumer", "processor", "daemon", "background"], "glyph": "aws.lambda" },
+      { "match": ["blob", "minio", "gcs", "cloud storage"], "glyph": "aws.s3" },
+      { "match": ["notification", "push", "alert"], "glyph": "aws.sns" },
+      { "match": ["email", "smtp", "sendgrid", "ses"], "glyph": "arch.email" },
+      { "match": ["server", "compute", "instance"], "glyph": "arch.server" }
+    ],
+    "labelAliases": [
+      { "match": ["s3 bucket", "amazon s3"], "glyph": "aws.s3" },
+      { "match": ["api gw"], "glyph": "aws.api-gateway" }
+    ]
+  }
+}

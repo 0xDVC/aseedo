@@ -1,0 +1,9 @@
+Aseedo
+Copyright (c) 2026 The Aseedo Authors
+
+Third-party components bundled or used by this project include, among others:
+
+  - @excalidraw/excalidraw — MIT License
+  - Architecture glyph libraries under frontend/public/architecture-glyphs/sources/
+    — each .excalidrawlib file retains the license terms of its original author;
+      see Excalidraw community libraries and the file metadata where provided.
