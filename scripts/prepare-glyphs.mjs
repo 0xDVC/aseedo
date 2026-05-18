@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 /**
  * Reads frontend/public/architecture-glyphs/sources/*.excalidrawlib and
- * frontend/src/architecture-glyphs/manifest.json, writes glyphs.prepared.json.
+ * frontend/src/architecture-glyphs/manifest.json,writes glyphs.prepared.json.
  */
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
+import fs from "fs";
+import path from "path";
+import { fileURLToPath } from "url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const sourcesDir = path.join(root, "frontend/public/architecture-glyphs/sources");

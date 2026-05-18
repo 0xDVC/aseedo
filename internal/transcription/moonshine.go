@@ -17,6 +17,9 @@ import (
 	"aseedo/internal/strutil"
 )
 
+// Moonshine sidecar client. Today we exec Autopreso's autopreso-moonshine binary (npm);
+// an Aseedo-owned sidecar with the same JSONL protocol is planned.
+//
 // First run may download .ort weights (can be slow). The sidecar usually caches on disk
 // (e.g. macOS: ~/Library/Caches/moonshine_voice/); later runs are mostly load/init until `ready`.
 const defaultMoonshineReadyTimeout = 15 * time.Minute

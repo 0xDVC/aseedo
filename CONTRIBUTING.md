@@ -32,7 +32,7 @@ We are not looking for perfection on the first try. We *are* trying to avoid cha
 - Go 1.22+
 - [Bun](https://bun.sh) for the frontend
 - Git
-- For local voice: Moonshine sidecar (`autopreso-moonshine` on `PATH`) **or** OpenAI credentials in `~/.config/aseedo/settings.json`
+- For local voice: Autopreso’s **`autopreso-moonshine`** binary on `PATH` (we do not ship our own sidecar yet; an Aseedo-built binary is planned) **or** OpenAI credentials in `~/.config/aseedo/settings.json`
 
 ### Development setup
 

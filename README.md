@@ -4,7 +4,19 @@
 
 > **Experimental — not a stable release.** Aseedo is in active development: core flows work locally, but APIs, behavior, and docs can change without notice. Use it for exploration and feedback; don't rely on it for production or interviews that must not break yet.
 
-Lineage: the local WebSocket + 24 kHz audio + Moonshine sidecar pattern comes from **[Autopreso](https://github.com/kunchenguid/autopreso)**. Aseedo keeps that harness and upgrades the model path: instead of tool calls on the raw Excalidraw scene, utterances become a **command DSL** applied by a testable **CommandProcessor**, then projected onto the canvas (including architecture glyphs when the catalog is prepared).
+## Built on [Autopreso](https://github.com/kunchenguid/autopreso)
+
+Aseedo is a fork and evolution of **[Autopreso](https://github.com/kunchenguid/autopreso)** by **[Kun Chen](https://github.com/kunchenguid)** (`kunchenguid`). We reuse the local-first harness Autopreso proved in production: loopback HTTP/WebSocket, browser mic at 24 kHz PCM, and settings under `~/.config/…`.
+
+For **local speech-to-text**, we do not ship our own sidecar yet. Today the Go server spawns Autopreso’s published **`autopreso-moonshine`** binary (same JSONL protocol Autopreso uses on macOS). We plan to publish an **Aseedo-owned Moonshine sidecar** once packaging and releases are ready; until then, install the Autopreso npm packages below.
+
+What we changed for system-design interviews:
+
+- **Server-owned graph** — the Go `CommandProcessor` is the source of truth, not live Excalidraw tool calls on the scene.
+- **Command DSL** — the agent emits structured graph mutations; the server validates and applies them atomically.
+- **Architecture glyphs** — domain nodes project to prepared `.excalidrawlib` icons when the catalog is built.
+
+Thank you to Kun and the Autopreso contributors for the foundation. See [NOTICE](NOTICE) for other third-party credits.
 
 ## How it works
 
@@ -94,9 +106,38 @@ By default the server **waits for transcription to be ready** before listening, 
 | `ASEEDO_MOONSHINE_READY_TIMEOUT_SEC` | Longer timeout while models download on first run |
 | `ASEEDO_SKIP_TRANSCRIPTION_PREWARM=1` | Skip background STT warmup (tests/CI) |
 
-Moonshine: install **`autopreso-moonshine`** on `PATH`, or set `ASEEDO_MOONSHINE_BIN` / `AUTOPRESO_MOONSHINE_BIN`.
+#### Local transcription (Moonshine, macOS only)
 
-Put your OpenAI (or other) API key in settings before expecting the agent to mutate the graph. Without a key, transcription may still work locally while command extraction does not.
+**Today:** Aseedo does not bundle a sidecar. `internal/transcription` execs **`autopreso-moonshine`** from npm (Autopreso’s binary). Put it on your `PATH`, or set `ASEEDO_MOONSHINE_BIN` / `AUTOPRESO_MOONSHINE_BIN` to its full path.
+
+**Planned:** an **`aseedo-moonshine`** (or equivalent) binary we build and release ourselves, with the same stdin/stdout protocol. The server will prefer that name when present; Autopreso’s binary remains a supported fallback until then.
+
+**Option A — install Autopreso (pulls the sidecar on macOS):**
+
+```sh
+npm install -g autopreso
+which autopreso-moonshine   # should print a path under your global npm prefix
+```
+
+**Option B — install only the sidecar for your Mac:**
+
+```sh
+# Apple Silicon (M1/M2/M3/…)
+npm install -g @autopreso/moonshine-darwin-arm64
+
+# Intel Mac
+npm install -g @autopreso/moonshine-darwin-x64
+
+which autopreso-moonshine
+```
+
+The first run can take several minutes while [Moonshine](https://github.com/moonshine-ai/moonshine) models download (cache under `~/Library/Caches/moonshine_voice/` on macOS). If startup times out, set `ASEEDO_MOONSHINE_READY_TIMEOUT_SEC` to a higher value.
+
+**Linux / Windows:** Moonshine sidecars are not published for these platforms yet. Use **OpenAI Realtime** transcription in `~/.config/aseedo/settings.json` (requires an OpenAI API key).
+
+#### Agent (LLM)
+
+Put your OpenAI (or other) API key in settings before expecting the agent to mutate the graph. Without a key, Moonshine transcription may still work locally while command extraction does not.
 
 ## Development
 
