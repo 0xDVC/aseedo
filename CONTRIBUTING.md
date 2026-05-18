@@ -2,7 +2,7 @@
 
 Thanks for your interest — **contributions are welcome from everywhere**. This project is small and opinionated on purpose: we want a codebase that stays easy to navigate so we can ship **good, fast incremental changes**, not a pile of clever one-offs.
 
-Direction and status live in the **[README](README.md)** roadmap. By submitting a contribution, you agree that your work is licensed under the [MIT License](LICENSE).
+Direction and status live in the **[README](README.md)** roadmap. Release numbers follow **[VERSIONING.md](VERSIONING.md)** (Semantic Versioning 2.0.0). By submitting a contribution, you agree that your work is licensed under the [MIT License](LICENSE).
 
 ## Table of contents
 
@@ -32,7 +32,7 @@ We are not looking for perfection on the first try. We *are* trying to avoid cha
 - Go 1.22+
 - [Bun](https://bun.sh) for the frontend
 - Git
-- For local voice: Autopreso’s **`autopreso-moonshine`** binary on `PATH` (we do not ship our own sidecar yet; an Aseedo-built binary is planned) **or** OpenAI credentials in `~/.config/aseedo/settings.json`
+- **STT (pick one):** Moonshine sidecar on **macOS or Linux** (`autopreso-moonshine` on `PATH` today; Aseedo-built binary planned) **or** OpenAI Realtime (`apiKeys.openai`, any OS). Moonshine does not run on Windows. See README § Speech-to-text.
 
 ### Development setup
 

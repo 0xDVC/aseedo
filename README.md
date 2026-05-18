@@ -1,20 +1,20 @@
 # Aseedo
 
-**Talk through an architecture diagram.** Aseedo is a platform where you speak (or send commands), a configured LLM turns utterances into structured graph mutations, and an **Excalidraw** canvas shows the result. The Go server owns the graph; the browser is voice input plus visualization.
+Talk through your architecture. Aseedo turns speech into a typed graph (nodes, edges, dependencies), runs it through a command processor, and projects it to Excalidraw. The Go server owns the graph; the browser is voice input plus visualization.
 
-> **Experimental — not a stable release.** Aseedo is in active development: core flows work locally, but APIs, behavior, and docs can change without notice. Use it for exploration and feedback; don't rely on it for production or interviews that must not break yet.
+> **Experimental: not a stable release.** Aseedo is in active development: core flows work locally, but APIs, behavior, and docs can change without notice. Use it for exploration and feedback; don't rely on it for production or interviews that must not break yet.
 
 ## Built on [Autopreso](https://github.com/kunchenguid/autopreso)
 
 Aseedo is a fork and evolution of **[Autopreso](https://github.com/kunchenguid/autopreso)** by **[Kun Chen](https://github.com/kunchenguid)** (`kunchenguid`). We reuse the local-first harness Autopreso proved in production: loopback HTTP/WebSocket, browser mic at 24 kHz PCM, and settings under `~/.config/…`.
 
-For **local speech-to-text**, we do not ship our own sidecar yet. Today the Go server spawns Autopreso’s published **`autopreso-moonshine`** binary (same JSONL protocol Autopreso uses on macOS). We plan to publish an **Aseedo-owned Moonshine sidecar** once packaging and releases are ready; until then, install the Autopreso npm packages below.
+For **local speech-to-text**, we do not ship our own sidecar yet. Today the Go server spawns Autopreso’s **`autopreso-moonshine`** binary where you provide it (macOS via npm; Linux via `ASEEDO_MOONSHINE_BIN`). We plan an **Aseedo-owned sidecar** for macOS and Linux. Cloud STT uses **OpenAI Realtime** and an API key on any OS. See [Speech-to-text](#speech-to-text-stt).
 
 What we changed for system-design interviews:
 
-- **Server-owned graph** — the Go `CommandProcessor` is the source of truth, not live Excalidraw tool calls on the scene.
-- **Command DSL** — the agent emits structured graph mutations; the server validates and applies them atomically.
-- **Architecture glyphs** — domain nodes project to prepared `.excalidrawlib` icons when the catalog is built.
+- **Server-owned graph:** the Go `CommandProcessor` is the source of truth, not live Excalidraw tool calls on the scene.
+- **Command DSL:** the agent emits structured graph mutations; the server validates and applies them atomically.
+- **Architecture glyphs:** domain nodes project to prepared `.excalidrawlib` icons when the catalog is built.
 
 Thank you to Kun and the Autopreso contributors for the foundation. See [NOTICE](NOTICE) for other third-party credits.
 
@@ -30,25 +30,25 @@ Mic / transcript  →  speech-to-text  →  agent (LLM)  →  command batch
 
 Every change goes through a typed **command processor** (add node, add edge, rename, undo stack, and so on). The model proposes JSON commands; the server applies them atomically or rejects them. When a name matches more than one node, the server sends **`graph:ambiguous`** and you pick the right node in a **canvas picker** (`graph:resolve`).
 
-The canvas is **Excalidraw** end to end—domain nodes and edges are projected into shapes (or cloned **architecture glyphs**) and arrows; you can sketch on top, and layout overrides from dragging are remembered locally.
+The canvas is **Excalidraw** end to end. Domain nodes and edges are projected into shapes (or cloned **architecture glyphs**) and arrows; you can sketch on top, and layout overrides from dragging are remembered locally.
 
 ## Roadmap & status
 
-**Release status:** Pre–v0.1.0 experimental. The project runs end-to-end in development; we have not cut a stable release.
+**Release status:** Pre-release on the road to **v0.1.0**. Versions follow [Semantic Versioning 2.0.0](https://semver.org/); see [VERSIONING.md](VERSIONING.md) for **`v0.1.0-alpha.*`** → **`v0.1.0-rc.*`** → **`v0.1.0`**.
 
 | Milestone | Status | Notes |
 |-----------|--------|-------|
-| Phase 0 — harness | Done | WS, STT, agent, embedded UI |
-| Phase 1 — command processor | Done | Typed graph mutations, validation |
-| Phase 2 — ambiguity | In progress | Picker + `graph:resolve` shipped; polish ongoing |
-| Phase 3 — undo/redo | Done | `graph:undo` / `graph:redo` + Ctrl/Cmd+Z shortcuts |
-| Phase 4 — persistence & export | Planned | Save/load, export |
-| **v0.1.0** (Phases 0–4) | ~45% | First release when 0–4 are together, not at Phase 0 alone |
+| Phase 0 (harness) | Done | WS, STT, agent, embedded UI |
+| Phase 1 (command processor) | Done | Typed graph mutations, validation |
+| Phase 2 (ambiguity) | In progress | Picker + `graph:resolve` shipped; polish ongoing |
+| Phase 3 (undo/redo) | Done | `graph:undo` / `graph:redo` + Ctrl/Cmd+Z shortcuts |
+| Phase 4 (persistence & export) | Planned | Save/load, export |
+| **v0.1.0** (Phases 0-4) | ~45% | Target **release** after `alpha` → `rc` prereleases ([VERSIONING.md](VERSIONING.md)) |
 
 ## What works today
 
 - Embedded web UI with live transcription and a mic control
-- **Moonshine** (local) or **OpenAI Realtime** transcription, configured in settings
+- **Speech-to-text:** [Moonshine](#speech-to-text-stt) (local, macOS/Linux) or [OpenAI Realtime](#speech-to-text-stt) (cloud, API key, any OS). See limitations below.
 - **OpenAI-compatible**, **Ollama**, **Codex**, and **Gemini** agents for command extraction
 - WebSocket pipeline: `audio:*` / `transcript` → agent → `graph:update`
 - **Ambiguity handling**: `graph:ambiguous` + **canvas picker** + `graph:resolve`
@@ -62,7 +62,7 @@ Still in progress toward **v0.1.0**: save/load, export, cost/session polish, and
 
 ## Quick start
 
-**Prerequisites:** Go 1.22+, [Bun](https://bun.sh) for the frontend, and either a Moonshine sidecar on macOS or OpenAI credentials for STT/agent.
+**Prerequisites:** Go 1.22+, [Bun](https://bun.sh) for the frontend, and **one STT path:** [Moonshine on macOS/Linux](#speech-to-text-stt) or an **OpenAI API key** for cloud transcription (and usually for the agent too). See [Speech-to-text](#speech-to-text-stt).
 
 ```sh
 cd frontend && bun install && bun run build && cd ..
@@ -71,7 +71,7 @@ go build -o aseedo ./cmd/server
 ./aseedo
 ```
 
-Open **http://127.0.0.1:3210** (see port below). Allow microphone access, turn the mic on, and describe a system—“add a browser, an API service, and a database with a calls edge,” for example.
+Open **http://127.0.0.1:3210** (see port below). Allow microphone access, turn the mic on, and describe a system (for example: "add a browser, an API service, and a database with a calls edge").
 
 For development without installing a binary:
 
@@ -93,10 +93,62 @@ Known archetypes (database, queue, browser, …) use library icons; vague nodes 
 | Item | Location |
 |------|----------|
 | Settings file | `~/.config/aseedo/settings.json` |
-| Agent / STT keys | `apiKeys` in that file (or env when seeding a new file) |
+| STT + agent keys | `apiKeys` in that file (or env when seeding a new file) |
 | HTTP port | `ASEEDO_PORT`, then `ARCH_PORT`, then **3210** |
 
-By default the server **waits for transcription to be ready** before listening, so the first mic session is not stuck on a cold start. For faster iteration, set **`ASEEDO_FAST_LISTEN=1`** to bind HTTP immediately and warm STT in the background.
+#### Speech-to-text (STT)
+
+You must configure **one** transcription backend in `~/.config/aseedo/settings.json` under `transcription.provider`. There is no third option.
+
+| Provider | Model (default) | Needs | Platforms |
+|----------|-----------------|-------|-----------|
+| **`moonshine`** | `medium` (`transcription.moonshine.model`) | Sidecar binary on `PATH` or `ASEEDO_MOONSHINE_BIN` | **macOS and Linux only** (not Windows) |
+| **`openai`** | `gpt-realtime-whisper` (`transcription.openai.model`) | `apiKeys.openai` (or `OPENAI_API_KEY` on first-run seed) | macOS, Linux, Windows |
+
+**Moonshine (local):** audio stays on your machine; no OpenAI key required for STT. Limitations:
+
+- **OS:** macOS or Linux only. On Windows, use OpenAI Realtime or run the server elsewhere.
+- **Binary:** Aseedo does not ship a sidecar yet. Today we exec Autopreso’s **`autopreso-moonshine`** (planned: **`aseedo-moonshine`** with the same JSONL protocol).
+- **First run:** can take minutes while [Moonshine](https://github.com/moonshine-ai/moonshine) weights download; raise `ASEEDO_MOONSHINE_READY_TIMEOUT_SEC` if startup times out.
+- **Vocabulary:** graph node names bias OpenAI Realtime only; Moonshine does not use `SetVocabulary` yet.
+
+**OpenAI Realtime (cloud):** streams mic audio to OpenAI for transcription. Limitations:
+
+- Requires a valid **OpenAI API key** and network access.
+- Usage is billed per OpenAI’s Realtime transcription pricing (see session cost in the UI).
+- Works on any OS where you run the Aseedo server.
+
+Example settings:
+
+```json
+{
+  "transcription": {
+    "provider": "moonshine",
+    "moonshine": { "model": "medium" }
+  }
+}
+```
+
+```json
+{
+  "transcription": { "provider": "openai", "openai": { "model": "gpt-realtime-whisper" } },
+  "apiKeys": { "openai": "sk-…" }
+}
+```
+
+**Install `autopreso-moonshine` (macOS today via npm):**
+
+```sh
+
+npm install -g @autopreso/moonshine-darwin-arm64   # Apple Silicon
+# npm install -g @autopreso/moonshine-darwin-x64  # Intel Mac
+
+which autopreso-moonshine
+```
+
+**Linux:** point `ASEEDO_MOONSHINE_BIN` at a compatible Moonshine sidecar binary on your machine (same JSONL protocol). Published npm sidecars are macOS-only for now; an Aseedo-built Linux binary is planned.
+
+By default the server **waits for transcription to be ready** before listening. Set **`ASEEDO_FAST_LISTEN=1`** to bind HTTP immediately and warm STT in the background.
 
 | Variable | Purpose |
 |----------|---------|
@@ -106,38 +158,9 @@ By default the server **waits for transcription to be ready** before listening, 
 | `ASEEDO_MOONSHINE_READY_TIMEOUT_SEC` | Longer timeout while models download on first run |
 | `ASEEDO_SKIP_TRANSCRIPTION_PREWARM=1` | Skip background STT warmup (tests/CI) |
 
-#### Local transcription (Moonshine, macOS only)
-
-**Today:** Aseedo does not bundle a sidecar. `internal/transcription` execs **`autopreso-moonshine`** from npm (Autopreso’s binary). Put it on your `PATH`, or set `ASEEDO_MOONSHINE_BIN` / `AUTOPRESO_MOONSHINE_BIN` to its full path.
-
-**Planned:** an **`aseedo-moonshine`** (or equivalent) binary we build and release ourselves, with the same stdin/stdout protocol. The server will prefer that name when present; Autopreso’s binary remains a supported fallback until then.
-
-**Option A — install Autopreso (pulls the sidecar on macOS):**
-
-```sh
-npm install -g autopreso
-which autopreso-moonshine   # should print a path under your global npm prefix
-```
-
-**Option B — install only the sidecar for your Mac:**
-
-```sh
-# Apple Silicon (M1/M2/M3/…)
-npm install -g @autopreso/moonshine-darwin-arm64
-
-# Intel Mac
-npm install -g @autopreso/moonshine-darwin-x64
-
-which autopreso-moonshine
-```
-
-The first run can take several minutes while [Moonshine](https://github.com/moonshine-ai/moonshine) models download (cache under `~/Library/Caches/moonshine_voice/` on macOS). If startup times out, set `ASEEDO_MOONSHINE_READY_TIMEOUT_SEC` to a higher value.
-
-**Linux / Windows:** Moonshine sidecars are not published for these platforms yet. Use **OpenAI Realtime** transcription in `~/.config/aseedo/settings.json` (requires an OpenAI API key).
-
 #### Agent (LLM)
 
-Put your OpenAI (or other) API key in settings before expecting the agent to mutate the graph. Without a key, Moonshine transcription may still work locally while command extraction does not.
+Transcription and the **agent** are separate. Moonshine covers STT only; turning speech into graph commands still needs an agent provider (OpenAI, Ollama, Codex, Gemini, etc.) and the matching API key or local setup. With Moonshine STT and no agent key, you can transcribe locally but the graph will not update from voice.
 
 ## Development
 
