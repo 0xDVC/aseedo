@@ -1,124 +1,137 @@
 # Aseedo
 
-Talk through your architecture. Aseedo turns speech into a typed graph (nodes, edges, dependencies), runs it through a command processor, and projects it to Excalidraw. The Go server owns the graph; the browser is voice input plus visualization.
+Work in progress. There is no stable release yet, and the first public prerelease (`v0.1.0-alpha.*`) is not something you should treat as a finished product. If you run it today, you build from source on `main` and accept that things will move.
 
-> **Experimental: not a stable release.** Aseedo is in active development: core flows work locally, but APIs, behavior, and docs can change without notice. Use it for exploration and feedback; don't rely on it for production or interviews that must not break yet.
+The idea I am building toward: you talk through an architecture and get a live diagram on Excalidraw, usually a few seconds after you finish a phrase. Say "add an API, a Postgres DB, wire the API to the DB" and boxes and arrows should appear. Ramble about HTTP headers for ten minutes and the board should mostly stay still. We want to draw what you are designing, not transcribe a lecture.
+
+Under the hood (as implemented on `main` today): audio becomes text, text becomes a typed graph on a Go server, and the browser projects that graph to Excalidraw. The server owns the graph. The model only suggests edits as JSON commands; a processor applies them on a clone or rejects them. If you say "the API" and there are two APIs, we stop and ask which one you mean instead of guessing.
+
+> Status: pre-release. Core paths work for us locally; APIs, prompts, and behavior change without notice. Tags follow [VERSIONING.md](VERSIONING.md) (`v0.1.0-alpha.*` → `v0.1.0-rc.*` → `v0.1.0`). Check [GitHub releases](https://github.com/0xDVC/aseedo/releases) for what is actually published; `main` may be ahead of the newest tag.
 
 ## Built on [Autopreso](https://github.com/kunchenguid/autopreso)
 
-Aseedo is a fork and evolution of **[Autopreso](https://github.com/kunchenguid/autopreso)** by **[Kun Chen](https://github.com/kunchenguid)** (`kunchenguid`). We reuse the local-first harness Autopreso proved in production: loopback HTTP/WebSocket, browser mic at 24 kHz PCM, and settings under `~/.config/…`.
+Aseedo grew out of [Autopreso](https://github.com/kunchenguid/autopreso) by [Kun Chen](https://github.com/kunchenguid). We kept the local-first pieces that already worked: loopback HTTP/WebSocket, 24 kHz PCM, settings under `~/.config/aseedo/`.
 
-For **local speech-to-text**, we do not ship our own sidecar yet. Today the Go server spawns Autopreso’s **`autopreso-moonshine`** binary where you provide it (macOS via npm; Linux via `ASEEDO_MOONSHINE_BIN`). We plan an **Aseedo-owned sidecar** for macOS and Linux. Cloud STT uses **OpenAI Realtime** and an API key on any OS. See [Speech-to-text](#speech-to-text-stt).
+One binary (`go build -o aseedo ./cmd/aseedo`) runs the server and can spawn `aseedo audio-capture` for native mic capture on macOS/Linux when you need ffmpeg. You do not maintain a separate audio daemon.
 
-What we changed for system-design interviews:
+Speech-to-text and the agent are separate. Local STT goes through Autopreso's `autopreso-moonshine` where you install it (npm on macOS; `ASEEDO_MOONSHINE_BIN` on Linux). We plan our own Moonshine binary later. Cloud STT is OpenAI Realtime plus an API key, on any OS. Details under [Speech-to-text](#speech-to-text-stt).
 
-- **Server-owned graph:** the Go `CommandProcessor` is the source of truth, not live Excalidraw tool calls on the scene.
-- **Command DSL:** the agent emits structured graph mutations; the server validates and applies them atomically.
-- **Architecture glyphs:** domain nodes project to prepared `.excalidrawlib` icons when the catalog is built.
+What we bent toward architecture sessions:
 
-Thank you to Kun and the Autopreso contributors for the foundation. See [NOTICE](NOTICE) for other third-party credits.
+- The graph lives in Go (`CommandProcessor`), not in Excalidraw scene JSON.
+- The LLM proposes commands; the processor commits or blocks. Ambiguous names trigger a picker.
+- `set_context` records what you are building (name, domain, notes) so later utterances are interpreted in that frame. The UI shows a small "Designing …" chip when it is set.
+- Nodes can use icons from prepared `.excalidrawlib` libraries when you build the glyph catalog.
+- You can move domain nodes on the canvas; arrows stay bound; freehand sketch persists locally.
+
+Thanks to Kun and the Autopreso contributors. Other credits are in [NOTICE](NOTICE).
 
 ## How it works
 
+```text
+Audio (tab / browser / sidecar) → 24 kHz PCM → STT → transcript
+       → agent (LLM) → command batch
+       → CommandProcessor (validate on clone, apply | graph:ambiguous)
+       → graph:update → Excalidraw (+ your sketch layer)
 ```
-Mic / transcript  →  speech-to-text  →  agent (LLM)  →  command batch
-                                                      ↓
-                                            CommandProcessor (validate, apply)
-                                                      ↓
-                                            graph:update  →  Excalidraw
-```
 
-Every change goes through a typed **command processor** (add node, add edge, rename, undo stack, and so on). The model proposes JSON commands; the server applies them atomically or rejects them. When a name matches more than one node, the server sends **`graph:ambiguous`** and you pick the right node in a **canvas picker** (`graph:resolve`).
+On a live call, use tab or sidecar capture when you can so the browser does not grab the meeting mic. See [Audio during calls](#audio-during-zoom--teams--meet).
 
-The canvas is **Excalidraw** end to end. Domain nodes and edges are projected into shapes (or cloned **architecture glyphs**) and arrows; you can sketch on top, and layout overrides from dragging are remembered locally.
+STT turns audio into text (Moonshine or OpenAI Realtime). The agent returns only `{"commands":[...]}`: add node, add edge, `set_context`, rename, and so on, or `[]` when nothing on the board should change. The processor checks structure and node references. Zero or multiple matches for a name produces `graph:ambiguous`; you choose in a modal and the server applies `graph:resolve`. The browser renders the committed graph with glyphs or simple shapes, layout, and bound edges. If you drag a node, we keep that position across the next `graph:update`.
 
-## Roadmap & status
+The canvas is Excalidraw. Sketch on top if you want. Domain layout you moved is remembered locally until a full reprojection replaces it.
 
-**Release status:** Pre-release on the road to **v0.1.0**. Versions follow [Semantic Versioning 2.0.0](https://semver.org/); see [VERSIONING.md](VERSIONING.md) for **`v0.1.0-alpha.*`** → **`v0.1.0-rc.*`** → **`v0.1.0`**.
+## Roadmap and status
+
+We are not at v0.1.0. The README describes intent plus what runs when you clone and build today, not a shipped guarantee.
+
+| Release step | Where we are |
+|--------------|--------------|
+| First public alpha (`v0.1.0-alpha.1`) | Tag may exist locally; confirm on [releases](https://github.com/0xDVC/aseedo/releases) before assuming it is out |
+| Feature-complete RC | Not yet (Phase 4 persistence/export still open) |
+| `v0.1.0` | Target after alpha → rc; see [VERSIONING.md](VERSIONING.md) |
 
 | Milestone | Status | Notes |
 |-----------|--------|-------|
 | Phase 0 (harness) | Done | WS, STT, agent, embedded UI |
 | Phase 1 (command processor) | Done | Typed graph mutations, validation |
-| Phase 2 (ambiguity) | In progress | Picker + `graph:resolve` shipped; polish ongoing |
-| Phase 3 (undo/redo) | Done | `graph:undo` / `graph:redo` + Ctrl/Cmd+Z shortcuts |
-| Phase 4 (persistence & export) | Planned | Save/load, export |
-| **v0.1.0** (Phases 0-4) | ~45% | Target **release** after `alpha` → `rc` prereleases ([VERSIONING.md](VERSIONING.md)) |
+| Phase 2 (ambiguity) | Done (core) | Picker + `graph:resolve`; highlight/copy polish still open |
+| Phase 3 (undo/redo) | Done | `graph:undo` / `graph:redo`, Ctrl/Cmd+Z |
+| Phase 4 (persistence and export) | Planned | Save/load, export |
+| Design context (`set_context`) | Done (core) | Server, agent prompt, UI chip |
+| Audio coexistence | Partial | Tab + sidecar in one binary; virtual mic tee / Windows capture later |
+| Session knowledge graph | Planned (~v0.2.0) | Referents and discourse; proposes only, processor commits |
+| v0.1.0 (Phases 0–4) | ~50% | Release after alpha → rc |
 
-## What works today
+## What works on `main` (if you build it)
 
-- Embedded web UI with live transcription and a mic control
-- **Speech-to-text:** [Moonshine](#speech-to-text-stt) (local, macOS/Linux) or [OpenAI Realtime](#speech-to-text-stt) (cloud, API key, any OS). See limitations below.
-- **OpenAI-compatible**, **Ollama**, **Codex**, and **Gemini** agents for command extraction
-- WebSocket pipeline: `audio:*` / `transcript` → agent → `graph:update`
-- **Ambiguity handling**: `graph:ambiguous` + **canvas picker** + `graph:resolve`
-- **Architecture glyphs**: catalog in `frontend/public/architecture-glyphs/sources/` (drop `.excalidrawlib` files, run `node scripts/prepare-glyphs.mjs`, rebuild)
-- Manual graph edits via `graph:patch` / `graph:command` from the canvas sync path
-- **Undo/redo**: `graph:undo` / `graph:redo` (server log) and keyboard shortcuts in the UI
-- Session tokens so stale agent work is discarded after stop/reset
-- Settings and API keys at `~/.config/aseedo/settings.json` (secrets never echoed on the wire)
+Rough checklist of what is in the tree now, not a product spec:
 
-Still in progress toward **v0.1.0**: save/load, export, cost/session polish, and release hardening.
+- One `aseedo` binary (server + `audio-capture` subcommand)
+- Web UI with live transcript, mic modes (tab / browser / sidecar), design context chip
+- Moonshine (macOS/Linux) or OpenAI Realtime STT; OpenAI-compatible, Ollama, Codex, or Gemini for commands
+- `set_context`, ambiguity picker, undo/redo, session tokens
+- ~300 architecture glyphs from `.excalidrawlib` sources; keyword rules checked in CI
+- Movable domain nodes, bound edges, layout overrides, user sketch persistence
+- Canvas edits synced back via `graph:patch` / `graph:command`
+- Settings at `~/.config/aseedo/settings.json` (secrets not echoed on the wire)
 
-## Quick start
+Still missing for v0.1.0: save/load, export, some ambiguity UX, Moonshine vocabulary parity with OpenAI STT, automated runs over `mocks/` transcripts, general hardening.
 
-**Prerequisites:** Go 1.22+, [Bun](https://bun.sh) for the frontend, and **one STT path:** [Moonshine on macOS/Linux](#speech-to-text-stt) or an **OpenAI API key** for cloud transcription (and usually for the agent too). See [Speech-to-text](#speech-to-text-stt).
+## Quick start (from source)
+
+There is no installer. Clone the repo, build the frontend and server, run locally.
+
+You need Go 1.22+, [Bun](https://bun.sh), and one STT path: [Moonshine](#speech-to-text-stt) on macOS/Linux or an OpenAI key for cloud STT (and usually the agent). For sidecar capture during calls, install ffmpeg where `./aseedo` runs (`brew install ffmpeg` on Mac). Tab capture does not need ffmpeg.
 
 ```sh
 cd frontend && bun install && bun run build && cd ..
 
-go build -o aseedo ./cmd/server
+go build -o aseedo ./cmd/aseedo
 ./aseedo
 ```
 
-Open **http://127.0.0.1:3210** (see port below). Allow microphone access, turn the mic on, and describe a system (for example: "add a browser, an API service, and a database with a calls edge").
+Open http://127.0.0.1:3210 (port in [Configuration](#configuration)). Turn the mic on. Try something like: "we are designing a URL shortener", then "add a browser, an API service, and a database; the API calls the database".
 
-For development without installing a binary:
+On Zoom, Teams, or Meet in the same browser, open the gear by the mic and pick Tab audio (default) or Sidecar. Browser mic there can steal the meeting mic or kill screen share.
+
+Without installing a binary:
 
 ```sh
-go run ./cmd/server
+go run ./cmd/aseedo
 ```
+
+After frontend changes, rebuild, restart `./aseedo`, and hard-refresh the browser so embedded `dist/` updates.
 
 ### Architecture glyphs
 
 1. Drop `.excalidrawlib` files into `frontend/public/architecture-glyphs/sources/`.
-2. Register them in `frontend/src/architecture-glyphs/manifest.json` (see `sources/INVENTORY.md`).
-3. From repo root: `node scripts/prepare-glyphs.mjs` (also runs automatically on `bun run build`).
-4. Rebuild the frontend and server.
+2. Register builtins in `frontend/src/shared/glyphs/architecture-glyphs/manifest.json` (see `sources/README.md` there).
+3. From repo root: `node scripts/prepare-glyphs.mjs` (also runs on `bun run build`).
+4. Rebuild frontend and server.
 
-Known archetypes (database, queue, browser, …) use library icons; vague nodes fall back to **`generic.box`** (dashed placeholder).
+Icon pick order: explicit glyph id (not wired from the server yet), label aliases, keywords in the node label (longest match wins), a small auto label index for generic/arch/mq icons only, then nodeType default, then `generic.box`. "Postgres" in the label maps to a Postgres-style icon; a generic "database" node still gets the cylinder.
 
 ### Configuration
 
 | Item | Location |
 |------|----------|
-| Settings file | `~/.config/aseedo/settings.json` |
-| STT + agent keys | `apiKeys` in that file (or env when seeding a new file) |
-| HTTP port | `ASEEDO_PORT`, then `ARCH_PORT`, then **3210** |
+| Settings | `~/.config/aseedo/settings.json` |
+| API keys | `apiKeys` in that file (or env on first-run seed) |
+| HTTP port | `ASEEDO_PORT`, then `ARCH_PORT`, then 3210 |
 
 #### Speech-to-text (STT)
 
-You must configure **one** transcription backend in `~/.config/aseedo/settings.json` under `transcription.provider`. There is no third option.
+Pick one provider in settings under `transcription.provider`.
 
 | Provider | Model (default) | Needs | Platforms |
 |----------|-----------------|-------|-----------|
-| **`moonshine`** | `medium` (`transcription.moonshine.model`) | Sidecar binary on `PATH` or `ASEEDO_MOONSHINE_BIN` | **macOS and Linux only** (not Windows) |
-| **`openai`** | `gpt-realtime-whisper` (`transcription.openai.model`) | `apiKeys.openai` (or `OPENAI_API_KEY` on first-run seed) | macOS, Linux, Windows |
+| `moonshine` | `medium` | `autopreso-moonshine` on PATH or `ASEEDO_MOONSHINE_BIN` | macOS, Linux (not Windows) |
+| `openai` | `gpt-realtime-whisper` | `apiKeys.openai` | macOS, Linux, Windows |
 
-**Moonshine (local):** audio stays on your machine; no OpenAI key required for STT. Limitations:
+Moonshine keeps audio local. No OpenAI key for STT. macOS/Linux only for now; we exec Autopreso's sidecar until `aseedo-moonshine` exists. First run can take a while while weights download; bump `ASEEDO_MOONSHINE_READY_TIMEOUT_SEC` if startup times out. Graph node names feed OpenAI Realtime vocabulary only; Moonshine does not use that yet.
 
-- **OS:** macOS or Linux only. On Windows, use OpenAI Realtime or run the server elsewhere.
-- **Binary:** Aseedo does not ship a sidecar yet. Today we exec Autopreso’s **`autopreso-moonshine`** (planned: **`aseedo-moonshine`** with the same JSONL protocol).
-- **First run:** can take minutes while [Moonshine](https://github.com/moonshine-ai/moonshine) weights download; raise `ASEEDO_MOONSHINE_READY_TIMEOUT_SEC` if startup times out.
-- **Vocabulary:** graph node names bias OpenAI Realtime only; Moonshine does not use `SetVocabulary` yet.
-
-**OpenAI Realtime (cloud):** streams mic audio to OpenAI for transcription. Limitations:
-
-- Requires a valid **OpenAI API key** and network access.
-- Usage is billed per OpenAI’s Realtime transcription pricing (see session cost in the UI).
-- Works on any OS where you run the Aseedo server.
-
-Example settings:
+OpenAI Realtime sends audio to OpenAI. Needs a key and network. Works wherever you run the server.
 
 ```json
 {
@@ -136,31 +149,47 @@ Example settings:
 }
 ```
 
-**Install `autopreso-moonshine` (macOS today via npm):**
+macOS Moonshine install:
 
 ```sh
-
 npm install -g @autopreso/moonshine-darwin-arm64   # Apple Silicon
 # npm install -g @autopreso/moonshine-darwin-x64  # Intel Mac
 
 which autopreso-moonshine
 ```
 
-**Linux:** point `ASEEDO_MOONSHINE_BIN` at a compatible Moonshine sidecar binary on your machine (same JSONL protocol). Published npm sidecars are macOS-only for now; an Aseedo-built Linux binary is planned.
+Linux: set `ASEEDO_MOONSHINE_BIN` to a compatible sidecar (same JSONL protocol). npm packages are macOS-only today.
 
-By default the server **waits for transcription to be ready** before listening. Set **`ASEEDO_FAST_LISTEN=1`** to bind HTTP immediately and warm STT in the background.
+By default the server waits for STT to be ready before you can listen. `ASEEDO_FAST_LISTEN=1` opens HTTP immediately and warms STT in the background.
 
 | Variable | Purpose |
 |----------|---------|
-| `ASEEDO_FAST_LISTEN=1` | Listen on HTTP before STT is ready |
-| `ASEEDO_MOONSHINE_BIN` | Path to the Moonshine sidecar binary |
-| `AUTOPRESO_MOONSHINE_BIN` | Same (Autopreso-compatible alias) |
-| `ASEEDO_MOONSHINE_READY_TIMEOUT_SEC` | Longer timeout while models download on first run |
-| `ASEEDO_SKIP_TRANSCRIPTION_PREWARM=1` | Skip background STT warmup (tests/CI) |
+| `ASEEDO_FAST_LISTEN=1` | HTTP up before STT ready |
+| `ASEEDO_MOONSHINE_BIN` | Moonshine sidecar path |
+| `AUTOPRESO_MOONSHINE_BIN` | Same |
+| `ASEEDO_MOONSHINE_READY_TIMEOUT_SEC` | Longer first-run STT wait |
+| `ASEEDO_SKIP_TRANSCRIPTION_PREWARM=1` | Skip STT warmup (tests/CI) |
+| `ASEEDO_AUDIO_BIN` | Binary with `audio-capture` (default: same as `aseedo`) |
+| `ASEEDO_FFMPEG_BIN` | ffmpeg for sidecar capture |
+| `ASEEDO_AUDIO_READY_TIMEOUT_SEC` | Sidecar ready timeout |
+
+#### Audio during Zoom / Teams / Meet
+
+`getUserMedia` on the default mic in the same browser tab can mute the meeting or drop screen share.
+
+| Mode | When to use | Notes |
+|------|-------------|--------|
+| Tab | Meeting in this browser | `getDisplayMedia` on the tab; no ffmpeg |
+| Sidecar | Desktop app or OS mic | Server runs `aseedo audio-capture`; macOS/Linux + ffmpeg |
+| Browser | No call, or a second mic | Confirmation on first use |
+
+Sidecar is the same binary. Windows sidecar is not implemented; use Tab or Browser there.
 
 #### Agent (LLM)
 
-Transcription and the **agent** are separate. Moonshine covers STT only; turning speech into graph commands still needs an agent provider (OpenAI, Ollama, Codex, Gemini, etc.) and the matching API key or local setup. With Moonshine STT and no agent key, you can transcribe locally but the graph will not update from voice.
+STT does not draw the diagram. You still need an agent provider and credentials (or a local model). Moonshine-only setup can transcribe with an empty graph.
+
+The model does not own the graph. It proposes; the processor and your picks decide what lands.
 
 ## Development
 
@@ -170,21 +199,22 @@ go vet ./...
 
 cd frontend
 bun install
+node ../scripts/check-glyph-keywords.mjs
 bun run build
 cd ..
 
-go build -o aseedo ./cmd/server
+go build -o aseedo ./cmd/aseedo
 ./aseedo
 ```
 
-For frontend-only work, run the Vite dev server in `frontend/`; it proxies `/ws` and `/api` to the Go server on port 3210.
+Frontend-only: `bun run dev` in `frontend/` proxies `/ws` and `/api` to port 3210.
 
-CI builds the frontend first, checks that `dist/` is non-empty, then runs `go vet` and `go test ./...`.
+CI runs `check-glyph-keywords.mjs`, builds the frontend, checks `dist/`, then `go vet` and `go test ./...`.
 
 ## License
 
-Licensed under the [MIT License](LICENSE). See [NOTICE](NOTICE) for third-party attributions.
+[MIT License](LICENSE). Third-party notices in [NOTICE](NOTICE).
 
 ## Contributing
 
-See **[CONTRIBUTING.md](CONTRIBUTING.md)** for how we review changes and what we expect from contributors. By contributing, you agree that your contributions are licensed under the MIT License.
+See [CONTRIBUTING.md](CONTRIBUTING.md). By contributing, you agree your work is under the MIT License.

@@ -143,8 +143,28 @@ func TestRunMockCompletionServer(t *testing.T) {
 	}
 }
 
+func TestMarshalGraphForPromptIncludesContext(t *testing.T) {
+	g := graph.New()
+	g.Context = &graph.Context{
+		Name:        "URL Shortener",
+		Domain:      "web infrastructure",
+		Description: "Interview practice",
+	}
+	s, err := marshalGraphForPrompt(g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(s, `"URL Shortener"`) {
+		t.Fatalf("missing context in prompt JSON:\n%s", s)
+	}
+	if !strings.Contains(s, "Interview practice") {
+		t.Fatal("missing context description in prompt JSON")
+	}
+}
+
 func TestMarshalGraphForPromptUsesCompactUnderCap(t *testing.T) {
 	g := graph.New()
+	g.Context = &graph.Context{Name: "Large System", Domain: "platform"}
 	pad := strings.Repeat("x", 400)
 	for i := 0; i < 400; i++ {
 		id := fmt.Sprintf("id-%04d", i)
@@ -173,6 +193,7 @@ func TestMarshalGraphForPromptUsesCompactUnderCap(t *testing.T) {
 		t.Fatal("expected compact _note field")
 	}
 	var payload struct {
+		Context *graph.Context `json:"context"`
 		NodeCount int `json:"nodeCount"`
 		EdgeCount int `json:"edgeCount"`
 		Nodes     []struct {
@@ -182,6 +203,9 @@ func TestMarshalGraphForPromptUsesCompactUnderCap(t *testing.T) {
 	}
 	if err := json.Unmarshal([]byte(s), &payload); err != nil {
 		t.Fatal(err)
+	}
+	if payload.Context == nil || payload.Context.Name != "Large System" {
+		t.Fatalf("compact payload missing context: %+v", payload.Context)
 	}
 	if payload.NodeCount != len(g.Nodes) {
 		t.Fatalf("nodeCount %d want %d", payload.NodeCount, len(g.Nodes))

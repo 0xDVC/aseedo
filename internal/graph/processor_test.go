@@ -193,3 +193,78 @@ func TestUndoKeepsStateWhenReplayFails(t *testing.T) {
 		t.Fatal("graph changed after failed undo")
 	}
 }
+
+func TestSetContext(t *testing.T) {
+	p := NewProcessor(New())
+	_, err := p.ApplyBatch([]Command{{
+		Type:        CommandSetContext,
+		Name:        "Uber Eats",
+		Domain:      "food delivery platform",
+		Description: "Design a food delivery service like Uber Eats",
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := p.Graph()
+	if g.Context == nil {
+		t.Fatal("context is nil")
+	}
+	if g.Context.Name != "Uber Eats" {
+		t.Fatalf("context name = %q", g.Context.Name)
+	}
+	if g.Context.Domain != "food delivery platform" {
+		t.Fatalf("context domain = %q", g.Context.Domain)
+	}
+}
+
+func TestSetContextRequiresName(t *testing.T) {
+	p := NewProcessor(New())
+	_, err := p.ApplyBatch([]Command{{
+		Type:   CommandSetContext,
+		Domain: "food delivery",
+	}})
+	if err == nil {
+		t.Fatal("expected error for missing name")
+	}
+}
+
+func TestSetContextInFlowGraph(t *testing.T) {
+	g := New()
+	g.Context = &Context{Name: "URL Shortener", Domain: "web infrastructure"}
+	fg := g.ToFlowGraph()
+	if fg.Context == nil {
+		t.Fatal("FlowGraph context is nil")
+	}
+	if fg.Context.Name != "URL Shortener" {
+		t.Fatalf("FlowGraph context name = %q", fg.Context.Name)
+	}
+}
+
+func TestSetContextUndoRedo(t *testing.T) {
+	p := NewProcessor(New())
+	if _, err := p.ApplyBatch([]Command{{
+		Type: CommandSetContext, Name: "App A",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.ApplyBatch([]Command{{
+		Type: CommandSetContext, Name: "App B",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if p.Graph().Context.Name != "App B" {
+		t.Fatalf("expected App B, got %q", p.Graph().Context.Name)
+	}
+	if _, err := p.Undo(); err != nil {
+		t.Fatal(err)
+	}
+	if p.Graph().Context.Name != "App A" {
+		t.Fatalf("after undo expected App A, got %q", p.Graph().Context.Name)
+	}
+	if _, err := p.Redo(); err != nil {
+		t.Fatal(err)
+	}
+	if p.Graph().Context.Name != "App B" {
+		t.Fatalf("after redo expected App B, got %q", p.Graph().Context.Name)
+	}
+}

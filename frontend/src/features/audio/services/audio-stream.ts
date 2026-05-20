@@ -2,11 +2,15 @@ import captureWorkletHref from "./capture.worklet.js?url";
 
 const SAMPLE_RATE = 24000;
 
+export interface AudioStreamer {
+  readonly close: () => Promise<void>;
+}
+
 export async function createAudioStreamer(
   context: AudioContext,
   media: MediaStream,
   onChunk: (audioBase64: string) => void
-): Promise<{ close: () => Promise<void> }> {
+): Promise<AudioStreamer> {
   // Browsers start AudioContext suspended unless resumed (often after async work
   // following a click, e.g. await getUserMedia). Silent input → no transcript.
   if (context.state === "suspended") {
@@ -51,12 +55,17 @@ export async function createAudioStreamer(
   };
 }
 
+interface ResampleResult {
+  readonly samples: Float32Array;
+  readonly carry: Float32Array<ArrayBufferLike>;
+}
+
 function resample(
   input: Float32Array,
   fromRate: number,
   toRate: number,
   carry: Float32Array<ArrayBufferLike>
-): { samples: Float32Array; carry: Float32Array<ArrayBufferLike> } {
+): ResampleResult {
   const merged = new Float32Array(carry.length + input.length);
   merged.set(carry);
   merged.set(input, carry.length);

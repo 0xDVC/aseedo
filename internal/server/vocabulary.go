@@ -8,8 +8,10 @@ import (
 	"aseedo/internal/graph"
 )
 
-const maxVocabNames = 48
-const maxVocabRunes = 480
+const (
+	maxVocabNames = 48
+	maxVocabRunes = 480
+)
 
 // vocabularyPromptFromGraph builds an OpenAI Realtime transcription bias string from node names.
 func vocabularyPromptFromGraph(g graph.Graph) string {

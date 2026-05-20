@@ -1,6 +1,6 @@
 import type { OrderedExcalidrawElement } from "@excalidraw/excalidraw/element/types";
-import { domainNodeIdFromCustomData } from "./architecture-glyphs";
-import type { DomainGraph } from "./domain-to-excalidraw";
+import { domainNodeIdFromCustomData } from "../glyphs/architecture-glyphs";
+import type { DomainGraph } from "../domain/domain-graph";
 
 /** Mirrors `internal/graph.Command` JSON for `graph:patch`. */
 export type GraphPatchCommand =
@@ -58,6 +58,14 @@ function labelLineFromNodeText(raw: string): string {
   return lines[0] ?? "";
 }
 
+function labelFromHeader(raw: string): string {
+  const match = raw.match(/^\[[^\]]+\]\s*(.*)$/i);
+  if (match) {
+    return match[1]!.trim();
+  }
+  return raw.trim();
+}
+
 function isManagedDomainNode(el: OrderedExcalidrawElement): boolean {
   return domainNodeIdFromCustomData(el.customData) != null;
 }
@@ -92,6 +100,10 @@ export function diffCanvasToPatchCommands(
       managedNodeIds.add(domainId);
       if (el.id.endsWith("__label") && el.type === "text" && "text" in el) {
         const line = labelLineFromNodeText(String((el as { text?: string }).text ?? ""));
+        if (line.length > 0) managedNodeLabels.set(domainId, line);
+      } else if (el.id.endsWith("__header") && el.type === "text" && "text" in el) {
+        const raw = String((el as { text?: string }).text ?? "");
+        const line = labelFromHeader(raw);
         if (line.length > 0) managedNodeLabels.set(domainId, line);
       } else if (!managedNodeLabels.has(domainId) || el.id === domainId) {
         const inferred = inferShapeLabel(el, byId);
@@ -141,7 +153,7 @@ export function diffCanvasToPatchCommands(
     if (!prev) continue;
     const prevName = normLabel(prev.data.label ?? prev.id);
     const nextName = normLabel(managedNodeLabels.get(id) ?? "");
-    if (nextName.length > 0 && prevName !== nextName) {
+    if (nextName.length > 0 && prevName.toLowerCase() !== nextName.toLowerCase()) {
       cmds.push({ type: "rename_node", nodeId: id, newName: nextName });
     }
   }

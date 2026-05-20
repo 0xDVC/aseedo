@@ -4,38 +4,33 @@ import {
   glyphFootprint,
   glyphSkeletonsForNode,
   isGlyphCatalogLoaded,
-  resolveGlyph
-} from "./architecture-glyphs";
+  resolveGlyph,
+  resolveGlyphWithMeta,
+  type GlyphResolution
+} from "../glyphs/architecture-glyphs";
+import {
+  computeGraphLayout,
+  reciprocalEdgePairs,
+  validEdgesForLayout,
+  type DomainGraphLayoutMeta,
+  type GraphLayoutResult,
+  type LayoutDirection,
+  type LayoutMode,
+  type LayoutPreferences
+} from "../layout/graph-layout";
+import type { DomainEdge, DomainGraph, DomainNode, DomainNodeData, DomainEdgeData } from "../domain/domain-graph";
 
-export interface DomainGraph {
-  readonly nodes: readonly DomainNode[];
-  readonly edges: readonly DomainEdge[];
-}
-
-export interface DomainNodeData {
-  readonly label: string | undefined;
-  readonly nodeType: string | undefined;
-}
-
-export interface DomainNode {
-  readonly id: string;
-  readonly type: string | undefined;
-  readonly position: { readonly x: number; readonly y: number };
-  readonly parentId: string | undefined;
-  readonly data: DomainNodeData;
-}
-
-export interface DomainEdgeData {
-  readonly edgeType: string | undefined;
-}
-
-export interface DomainEdge {
-  readonly id: string;
-  readonly source: string;
-  readonly target: string;
-  readonly label: string | undefined;
-  readonly data: DomainEdgeData | undefined;
-}
+export type {
+  DomainEdge,
+  DomainEdgeData,
+  DomainGraph,
+  DomainGraphLayoutMeta,
+  DomainNode,
+  DomainNodeData,
+  LayoutDirection,
+  LayoutMode,
+  LayoutPreferences
+};
 
 const MIN_NODE_W = 200;
 const MIN_NODE_H = 88;
@@ -46,13 +41,6 @@ const ROOT_GAP_X = 80;
 const CHAR_PX = 7.8;
 const LINE_H = 19;
 const MAX_NODE_W = 420;
-/** Vertical gap between ranked layers (edge-aware layout). */
-const LAYER_V_GAP = 72;
-/** Horizontal gap between nodes in the same layer. */
-const H_GAP_LAYER = 56;
-const LAYOUT_LEFT = 48;
-const LAYOUT_TOP = 48;
-
 interface NodeVisualStyle {
   readonly stroke: string;
   readonly background: string;
@@ -90,7 +78,7 @@ function sizeForNode(n: DomainNode): { w: number; h: number } {
   const nodeType = n.data.nodeType ?? "service";
   if (isGlyphCatalogLoaded()) {
     const glyphId = resolveGlyph(nodeType, label);
-    const { w, h } = glyphFootprint(glyphId);
+    const { w, h } = glyphFootprint(glyphId, label);
     return { w, h };
   }
   const maxLen = Math.max(1, label.length);
@@ -173,127 +161,73 @@ function computePositionsTree(nodes: readonly DomainNode[]): Map<string, { x: nu
   return positions;
 }
 
-function validEdgesForLayout(graph: DomainGraph): DomainEdge[] {
-  const idSet = new Set(graph.nodes.map((n) => n.id));
-  return graph.edges.filter((e) => idSet.has(e.source) && idSet.has(e.target) && e.source !== e.target);
+export interface DomainGraphNodeDiagnosis {
+  readonly id: string;
+  readonly label: string;
+  readonly nodeType: string;
+  readonly parentId: string | undefined;
+  readonly glyph: GlyphResolution;
+  readonly layer: number;
+  readonly position: { readonly x: number; readonly y: number };
 }
 
-/** Kahn topological order; null if cycle. */
-function topologicalOrderIds(nodes: readonly DomainNode[], edges: readonly DomainEdge[]): string[] | null {
-  const inDeg = new Map<string, number>();
-  const succ = new Map<string, string[]>();
-  for (const n of nodes) {
-    inDeg.set(n.id, 0);
-    succ.set(n.id, []);
-  }
-  for (const e of edges) {
-    inDeg.set(e.target, (inDeg.get(e.target) ?? 0) + 1);
-    succ.get(e.source)!.push(e.target);
-  }
-  const q = nodes.filter((n) => (inDeg.get(n.id) ?? 0) === 0).map((n) => n.id);
-  q.sort((a, b) => a.localeCompare(b));
-  const out: string[] = [];
-  const inDegMut = new Map(inDeg);
-  while (q.length > 0) {
-    const u = q.shift()!;
-    out.push(u);
-    for (const v of succ.get(u) ?? []) {
-      const d = (inDegMut.get(v) ?? 0) - 1;
-      inDegMut.set(v, d);
-      if (d === 0) q.push(v);
-    }
-    q.sort((a, b) => a.localeCompare(b));
-  }
-  if (out.length !== nodes.length) return null;
-  return out;
+export interface DomainGraphDiagnosis {
+  readonly layoutMode: LayoutMode;
+  readonly layoutDirection: LayoutDirection;
+  readonly layoutStrategy: LayoutPreferences["strategy"];
+  readonly hasCycle: boolean;
+  readonly reciprocalEdgePairs: readonly string[];
+  readonly layoutEdgesRemoved: readonly string[];
+  readonly nodes: readonly DomainGraphNodeDiagnosis[];
+  readonly edges: readonly {
+    readonly id: string;
+    readonly source: string;
+    readonly target: string;
+    readonly edgeType: string;
+    readonly label: string | undefined;
+  }[];
 }
 
-/** Longest-path rank from sources (DAG). */
-function assignLayers(nodes: readonly DomainNode[], edges: readonly DomainEdge[]): Map<string, number> {
-  const preds = new Map<string, string[]>();
-  for (const n of nodes) preds.set(n.id, []);
-  for (const e of edges) preds.get(e.target)!.push(e.source);
-  const topo = topologicalOrderIds(nodes, edges);
-  if (!topo) return new Map(nodes.map((n) => [n.id, 0]));
-  const layer = new Map<string, number>();
-  for (const id of topo) {
-    let L = 0;
-    for (const p of preds.get(id) ?? []) L = Math.max(L, (layer.get(p) ?? 0) + 1);
-    layer.set(id, L);
-  }
-  return layer;
-}
+/** Inspect graph → glyph + layout without mutating the canvas (dev / evaluation). */
+export function diagnoseDomainGraph(graph: DomainGraph): DomainGraphDiagnosis {
+  const sizes = nodeSizes(graph.nodes);
+  const layoutEdges = validEdgesForLayout(graph);
+  const hasCycle = reciprocalEdgePairs(layoutEdges).length > 0;
+  const { positions, layer, mode, preferences, layoutEdgesRemoved } = computeGraphLayout(graph, sizes);
 
-/**
- * Sugiyama-style vertical layers: primary flow top → bottom, nodes in one rank on a horizontal row.
- * Rows are centered so single-node chains read as a column, not a horizontal gutter.
- */
-function layoutLayeredDAG(
-  nodes: readonly DomainNode[],
-  layer: ReadonlyMap<string, number>,
-  sizes: ReadonlyMap<string, { w: number; h: number }>
-): Map<string, { x: number; y: number }> {
-  const maxL = Math.max(0, ...nodes.map((n) => layer.get(n.id) ?? 0));
-  const byLayer = new Map<number, DomainNode[]>();
-  for (const n of nodes) {
-    const L = layer.get(n.id) ?? 0;
-    if (!byLayer.has(L)) byLayer.set(L, []);
-    byLayer.get(L)!.push(n);
-  }
-  for (let L = 0; L <= maxL; L++) {
-    byLayer.get(L)?.sort((a, b) => a.id.localeCompare(b.id));
-  }
-
-  interface RowMetric {
-    readonly totalW: number;
-    readonly maxH: number;
-    readonly row: DomainNode[];
-  }
-  const rowMetrics: RowMetric[] = [];
-  for (let L = 0; L <= maxL; L++) {
-    const row = byLayer.get(L) ?? [];
-    if (row.length === 0) continue;
-    const totalW =
-      row.reduce((sum, n) => sum + (sizes.get(n.id)?.w ?? MIN_NODE_W), 0) + (row.length - 1) * H_GAP_LAYER;
-    const maxH = Math.max(...row.map((n) => sizes.get(n.id)?.h ?? MIN_NODE_H));
-    rowMetrics.push({ totalW, maxH, row });
-  }
-
-  const maxRowWidth = Math.max(1, ...rowMetrics.map((m) => m.totalW));
-  const positions = new Map<string, { x: number; y: number }>();
-  let y = LAYOUT_TOP;
-  for (const { totalW, maxH, row } of rowMetrics) {
-    let x = LAYOUT_LEFT + (maxRowWidth - totalW) / 2;
-    for (const n of row) {
-      const { w, h } = sizes.get(n.id) ?? { w: MIN_NODE_W, h: MIN_NODE_H };
-      positions.set(n.id, { x, y });
-      x += w + H_GAP_LAYER;
-    }
-    y += maxH + LAYER_V_GAP;
-  }
-  return positions;
-}
-
-function computeLayout(
-  graph: DomainGraph,
-  sizes: ReadonlyMap<string, { w: number; h: number }>
-): { positions: Map<string, { x: number; y: number }>; layer: Map<string, number> } {
-  const edges = validEdgesForLayout(graph);
-  if (edges.length === 0) {
+  const nodes: DomainGraphNodeDiagnosis[] = graph.nodes.map((n) => {
+    const label = n.data.label ?? n.id;
+    const nodeType = n.data.nodeType ?? "service";
+    const pos = positions.get(n.id) ?? { x: 0, y: 0 };
     return {
-      positions: computePositionsTree(graph.nodes),
-      layer: new Map(graph.nodes.map((n) => [n.id, 0]))
+      id: n.id,
+      label,
+      nodeType,
+      parentId: n.parentId,
+      glyph: resolveGlyphWithMeta(nodeType, label),
+      layer: layer.get(n.id) ?? 0,
+      position: { x: pos.x, y: pos.y }
     };
-  }
-  if (!topologicalOrderIds(graph.nodes, edges)) {
-    return {
-      positions: computePositionsTree(graph.nodes),
-      layer: new Map(graph.nodes.map((n) => [n.id, 0]))
-    };
-  }
-  const layer = assignLayers(graph.nodes, edges);
-  const positions = layoutLayeredDAG(graph.nodes, layer, sizes);
-  return { positions, layer };
+  });
+
+  const edges = graph.edges.map((e) => ({
+    id: e.id,
+    source: e.source,
+    target: e.target,
+    edgeType: e.data?.edgeType ?? "",
+    label: e.label
+  }));
+
+  return {
+    layoutMode: mode,
+    layoutDirection: preferences.direction,
+    layoutStrategy: preferences.strategy,
+    hasCycle,
+    reciprocalEdgePairs: reciprocalEdgePairs(layoutEdges),
+    layoutEdgesRemoved,
+    nodes,
+    edges
+  };
 }
 
 function arrowSpec(
@@ -301,26 +235,66 @@ function arrowSpec(
   targetId: string,
   positions: ReadonlyMap<string, { x: number; y: number }>,
   sizes: ReadonlyMap<string, { w: number; h: number }>,
-  layer: ReadonlyMap<string, number>
+  layer: ReadonlyMap<string, number>,
+  layout: GraphLayoutResult
 ): { ax: number; ay: number; points: [number, number][]; width: number; height: number } {
   const p1 = positions.get(sourceId)!;
   const p2 = positions.get(targetId)!;
   const s1 = sizes.get(sourceId)!;
   const s2 = sizes.get(targetId)!;
-  const l1 = layer.get(sourceId) ?? 0;
-  const l2 = layer.get(targetId) ?? 0;
 
   const cx1 = p1.x + s1.w / 2;
   const cy1 = p1.y + s1.h / 2;
   const cx2 = p2.x + s2.w / 2;
   const cy2 = p2.y + s2.h / 2;
 
+  if (layout.mode === "cyclic-ring") {
+    const dx = cx2 - cx1;
+    const dy = cy2 - cy1;
+    return {
+      ax: cx1,
+      ay: cy1,
+      points: [
+        [0, 0],
+        [dx, dy]
+      ],
+      width: Math.abs(dx),
+      height: Math.abs(dy)
+    };
+  }
+
+  const l1 = layer.get(sourceId) ?? 0;
+  const l2 = layer.get(targetId) ?? 0;
+  const dir = layout.preferences.direction;
+
   let sx: number;
   let sy: number;
   let tx: number;
   let ty: number;
 
-  if (l2 > l1) {
+  if (dir === "LR") {
+    if (l2 > l1) {
+      sx = p1.x + s1.w;
+      sy = cy1;
+      tx = p2.x;
+      ty = cy2;
+    } else if (l2 < l1) {
+      sx = p1.x;
+      sy = cy1;
+      tx = p2.x + s2.w;
+      ty = cy2;
+    } else if (cy2 >= cy1) {
+      sx = cx1;
+      sy = p1.y + s1.h;
+      tx = cx2;
+      ty = p2.y;
+    } else {
+      sx = cx1;
+      sy = p1.y;
+      tx = cx2;
+      ty = p2.y + s2.h;
+    }
+  } else if (l2 > l1) {
     sx = cx1;
     sy = p1.y + s1.h;
     tx = cx2;
@@ -330,29 +304,30 @@ function arrowSpec(
     sy = p1.y;
     tx = cx2;
     ty = p2.y + s2.h;
+  } else if (cx2 >= cx1) {
+    sx = p1.x + s1.w;
+    sy = cy1;
+    tx = p2.x;
+    ty = cy2;
   } else {
-    if (p2.x + s2.w / 2 >= p1.x + s1.w / 2) {
-      sx = p1.x + s1.w;
-      sy = cy1;
-      tx = p2.x;
-      ty = cy2;
-    } else {
-      sx = p1.x;
-      sy = cy1;
-      tx = p2.x + s2.w;
-      ty = cy2;
-    }
+    sx = p1.x;
+    sy = cy1;
+    tx = p2.x + s2.w;
+    ty = cy2;
   }
 
   const dx = tx - sx;
   const dy = ty - sy;
-  const points: [number, number][] = [
-    [0, 0],
-    [dx, dy]
-  ];
-  const width = Math.abs(dx);
-  const height = Math.abs(dy);
-  return { ax: sx, ay: sy, points, width, height };
+  return {
+    ax: sx,
+    ay: sy,
+    points: [
+      [0, 0],
+      [dx, dy]
+    ],
+    width: Math.abs(dx),
+    height: Math.abs(dy)
+  };
 }
 
 /** Client-supplied positions (e.g. after user drag) applied after auto-layout; arrows follow these boxes. */
@@ -368,22 +343,28 @@ function skeletonForGraph(
   layoutOverrides?: ReadonlyMap<string, NodeLayoutOverride>
 ): ExcalidrawElementSkeleton[] {
   const sizes = new Map(nodeSizes(graph.nodes));
-  const { positions: pos0, layer } = computeLayout(graph, sizes);
+  const layoutResult = computeGraphLayout(graph, sizes);
+  const { positions: pos0, layer } = layoutResult;
   const positions = new Map(pos0);
+  const childMap = childrenByParent(graph.nodes);
+
   if (layoutOverrides) {
     for (const [id, o] of layoutOverrides) {
       if (!positions.has(id)) continue;
       positions.set(id, { x: o.x, y: o.y });
-      const sz = sizes.get(id);
-      if (sz != null && (o.width != null || o.height != null)) {
-        sizes.set(id, { w: o.width ?? sz.w, h: o.height ?? sz.h });
+      
+      const hasKids = (childMap.get(id)?.length ?? 0) > 0;
+      if (!hasKids) {
+        const sz = sizes.get(id);
+        if (sz != null && (o.width != null || o.height != null)) {
+          sizes.set(id, { w: o.width ?? sz.w, h: o.height ?? sz.h });
+        }
       }
     }
   }
   const skeleton: ExcalidrawElementSkeleton[] = [];
 
   const legacyManagedNodeMeta = { aseedo: { kind: "domain-node" as const } };
-  const domainLocked = { locked: true as const };
 
   for (const n of graph.nodes) {
     const pos = positions.get(n.id);
@@ -391,6 +372,53 @@ function skeletonForGraph(
     const label = n.data.label ?? n.id;
     const nodeType = n.data.nodeType ?? "service";
     const title = nodeType.toUpperCase();
+
+    const hasChildren = (childMap.get(n.id)?.length ?? 0) > 0;
+    if (hasChildren) {
+      const { w, h } = sizes.get(n.id) ?? { w: MIN_NODE_W, h: MIN_NODE_H };
+      const { stroke, background } = styleFor(nodeType);
+      const groupId = `${n.id}__group`;
+      const containerCustomData = {
+        aseedo: {
+          kind: "domain-node" as const,
+          domainId: n.id,
+          glyphId: "container"
+        }
+      };
+      
+      // Draw as a premium container box with roughness and dashed borders
+      skeleton.push({
+        type: "rectangle",
+        id: n.id,
+        x: pos.x,
+        y: pos.y,
+        width: w,
+        height: h,
+        strokeColor: stroke,
+        backgroundColor: background,
+        strokeStyle: "dashed",
+        strokeWidth: 2,
+        roughness: 1,
+        customData: containerCustomData,
+        groupIds: [groupId]
+      });
+
+      // Draw container header text label at the top (without bracketed type prefix)
+      skeleton.push({
+        type: "text",
+        id: `${n.id}__header`,
+        x: pos.x + 16,
+        y: pos.y + 12,
+        width: w - 32,
+        height: 20,
+        text: label.toUpperCase(),
+        fontSize: 11,
+        strokeColor: stroke,
+        customData: containerCustomData,
+        groupIds: [groupId]
+      });
+      continue;
+    }
 
     if (isGlyphCatalogLoaded()) {
       const glyphId = resolveGlyph(nodeType, label);
@@ -408,13 +436,20 @@ function skeletonForGraph(
       height: h,
       strokeColor: stroke,
       backgroundColor: background,
-      customData: legacyManagedNodeMeta,
+      customData: {
+        aseedo: {
+          kind: "domain-node" as const,
+          domainId: n.id,
+          glyphId: "fallback"
+        }
+      },
+      groupIds: [`${n.id}__group`],
       label: { text: label, fontSize: 12 }
     };
     if (shape === "ellipse") {
-      skeleton.push({ type: "ellipse", ...base, ...domainLocked });
+      skeleton.push({ type: "ellipse", ...base });
     } else {
-      skeleton.push({ type: "rectangle", ...base, ...domainLocked });
+      skeleton.push({ type: "rectangle", ...base });
     }
   }
 
@@ -427,7 +462,14 @@ function skeletonForGraph(
     const s2 = sizes.get(e.target);
     if (!p1 || !p2 || !s1 || !s2) continue;
 
-    const { ax, ay, points, width, height } = arrowSpec(e.source, e.target, positions, sizes, layer);
+    const { ax, ay, width, height } = arrowSpec(
+      e.source,
+      e.target,
+      positions,
+      sizes,
+      layer,
+      layoutResult
+    );
     skeleton.push({
       type: "arrow",
       id: `edge:${e.id}`,
@@ -435,11 +477,12 @@ function skeletonForGraph(
       y: ay,
       width,
       height,
+      start: { id: e.source },
+      end: { id: e.target },
       strokeColor: "#64748b",
       strokeWidth: 2,
       locked: true,
       customData: { aseedo: { kind: "domain-edge" as const } },
-      points,
       ...(e.label != null
         ? {
             label: {

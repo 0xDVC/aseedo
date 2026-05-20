@@ -20,15 +20,44 @@ func TestTurnQueueAggregatesFinal(t *testing.T) {
 		return nil
 	})
 	always := func(int64) bool { return true }
-	if !q.Feed(context.Background(), always, Chunk{Text: "hel", SessionID: 1, Final: false}) {
+	if !q.Feed(context.Background(), always, Chunk{Text: "add ", SessionID: 1, Final: false}) {
 		t.Fatal("rejected partial")
 	}
-	if !q.Feed(context.Background(), always, Chunk{Text: "lo", SessionID: 1, Final: true}) {
+	if !q.Feed(context.Background(), always, Chunk{Text: "api", SessionID: 1, Final: true}) {
 		t.Fatal("rejected final")
 	}
 	done.Wait()
-	if len(got) != 1 || got[0] != "hello" {
-		t.Fatalf("got %#v want [hello]", got)
+	if len(got) != 1 || got[0] != "add api" {
+		t.Fatalf("got %#v want [add api]", got)
+	}
+	q.Close()
+}
+
+func TestTurnQueueDebounceMergesRapidCommits(t *testing.T) {
+	var got string
+	done := make(chan struct{}, 1)
+	q := NewTurnQueue(context.Background(), func(ctx context.Context, u Utterance) error {
+		got = u.Text
+		done <- struct{}{}
+		return nil
+	})
+	always := func(int64) bool { return true }
+
+	if !q.Feed(context.Background(), always, Chunk{Text: "Let's try payment.", SessionID: 1, Final: true}) {
+		t.Fatal("feed first")
+	}
+	time.Sleep(50 * time.Millisecond)
+	if !q.Feed(context.Background(), always, Chunk{Text: "and the payment database", SessionID: 1, Final: true}) {
+		t.Fatal("feed second")
+	}
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timeout waiting for merged handler")
+	}
+	want := "Let's try payment.\n\nand the payment database"
+	if got != want {
+		t.Fatalf("got %q want %q", got, want)
 	}
 	q.Close()
 }
@@ -101,7 +130,8 @@ func TestTurnQueueSerializesHandlers(t *testing.T) {
 	if !q.Feed(context.Background(), always, Chunk{Text: "first", SessionID: 1, Final: true}) {
 		t.Fatal("rejected")
 	}
-	time.Sleep(50 * time.Millisecond)
+	// Wait until the first handler is running (past debounce) before queuing the second.
+	time.Sleep(debounceDelay + 100*time.Millisecond)
 	if !q.Feed(context.Background(), always, Chunk{Text: "second", SessionID: 1, Final: true}) {
 		t.Fatal("rejected second")
 	}
@@ -143,26 +173,29 @@ func TestTurnQueuePartialResetWhenSessionChanges(t *testing.T) {
 
 func TestTurnQueueCloseCancelsHandlerContext(t *testing.T) {
 	blocker := make(chan struct{})
+	started := make(chan struct{})
 	sawCancel := make(chan struct{})
 	q := NewTurnQueue(context.Background(), func(ctx context.Context, u Utterance) error {
-		<-blocker
+		close(started)
 		select {
 		case <-ctx.Done():
 			close(sawCancel)
-		case <-time.After(2 * time.Second):
-			t.Error("handler context not canceled")
+		case <-blocker:
 		}
 		return nil
 	})
-	if !q.Feed(context.Background(), func(int64) bool { return true }, Chunk{Text: "hold", SessionID: 1, Final: true}) {
+	if !q.Feed(context.Background(), func(int64) bool { return true }, Chunk{Text: "add node", SessionID: 1, Final: true}) {
 		t.Fatal("feed failed")
 	}
-	time.Sleep(30 * time.Millisecond)
-	close(blocker)
+	select {
+	case <-started:
+	case <-time.After(debounceDelay + 2*time.Second):
+		t.Fatal("timeout waiting for handler start")
+	}
 	q.Close()
 	select {
 	case <-sawCancel:
-	case <-time.After(time.Second):
+	case <-time.After(3 * time.Second):
 		t.Fatal("timeout waiting for cancel observation")
 	}
 }
@@ -180,7 +213,7 @@ func TestTurnQueueValidRejects(t *testing.T) {
 	if !q.Feed(context.Background(), valid, Chunk{Text: "alpha", SessionID: 2, Final: true}) {
 		t.Fatal("expected accept")
 	}
-	time.Sleep(50 * time.Millisecond)
+	time.Sleep(debounceDelay + 100*time.Millisecond)
 	if atomic.LoadInt32(&calls) != 1 {
 		t.Fatalf("calls = %d", calls)
 	}
@@ -199,7 +232,7 @@ func TestEmptyFinalDoesNotEnqueue(t *testing.T) {
 	// Final with whitespace-only partial
 	q.Feed(context.Background(), always, Chunk{Text: "   ", SessionID: 1, Final: false})
 	q.Feed(context.Background(), always, Chunk{Text: "", SessionID: 1, Final: true})
-	time.Sleep(50 * time.Millisecond)
+	time.Sleep(debounceDelay + 50*time.Millisecond)
 	if n := atomic.LoadInt32(&calls); n != 0 {
 		t.Fatalf("handler called %d times for empty utterance", n)
 	}

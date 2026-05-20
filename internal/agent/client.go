@@ -78,47 +78,62 @@ func chatCompletion(ctx context.Context, cfg Config, system, user string) (strin
 	if err != nil {
 		return "", ChatUsage{}, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(raw))
-	if err != nil {
-		return "", ChatUsage{}, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	if strings.TrimSpace(cfg.APIKey) != "" {
-		req.Header.Set("Authorization", "Bearer "+cfg.APIKey)
+	type httpResult struct {
+		body       []byte
+		statusCode int
 	}
 
-	resp, err := chatHTTPClient.Do(req)
+	httpOut, err := withRetry(ctx, "chat-completion", func() (httpResult, error) {
+		req, reqErr := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(raw))
+		if reqErr != nil {
+			return httpResult{}, reqErr
+		}
+		req.Header.Set("Content-Type", "application/json")
+		if strings.TrimSpace(cfg.APIKey) != "" {
+			req.Header.Set("Authorization", "Bearer "+cfg.APIKey)
+		}
+
+		resp, respErr := chatHTTPClient.Do(req)
+		if respErr != nil {
+			return httpResult{}, respErr
+		}
+		defer resp.Body.Close()
+		respBody, readErr := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+		if readErr != nil {
+			return httpResult{}, readErr
+		}
+		if resp.StatusCode >= 500 || resp.StatusCode == 429 {
+			return httpResult{}, fmt.Errorf("chat completion: HTTP %d: %s", resp.StatusCode, strutil.TruncateBytes(string(respBody), 500))
+		}
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			return httpResult{}, fmt.Errorf("chat completion: HTTP %d: %s", resp.StatusCode, strutil.TruncateBytes(string(respBody), 500))
+		}
+		return httpResult{body: respBody, statusCode: resp.StatusCode}, nil
+	})
 	if err != nil {
 		return "", ChatUsage{}, err
 	}
-	defer resp.Body.Close()
-	respBody, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
-	if err != nil {
-		return "", ChatUsage{}, err
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", ChatUsage{}, fmt.Errorf("chat completion: HTTP %d: %s", resp.StatusCode, strutil.TruncateBytes(string(respBody), 500))
-	}
-	var out chatResponse
-	if err := json.Unmarshal(respBody, &out); err != nil {
+	respBody := httpOut.body
+	var parsed chatResponse
+	if err := json.Unmarshal(respBody, &parsed); err != nil {
 		return "", ChatUsage{}, fmt.Errorf("decode response: %w", err)
 	}
-	if out.Error != nil && out.Error.Message != "" {
-		return "", ChatUsage{}, fmt.Errorf("API error: %s", out.Error.Message)
+	if parsed.Error != nil && parsed.Error.Message != "" {
+		return "", ChatUsage{}, fmt.Errorf("API error: %s", parsed.Error.Message)
 	}
-	if len(out.Choices) == 0 || out.Choices[0].Message.Content == "" {
+	if len(parsed.Choices) == 0 || parsed.Choices[0].Message.Content == "" {
 		return "", ChatUsage{}, fmt.Errorf("empty completion content")
 	}
 	var u ChatUsage
-	if out.Usage != nil {
-		u.PromptTokens = out.Usage.PromptTokens
-		u.CompletionTokens = out.Usage.CompletionTokens
-		if out.Usage.PromptTokensDetails != nil {
-			u.CachedTokens = out.Usage.PromptTokensDetails.CachedTokens
+	if parsed.Usage != nil {
+		u.PromptTokens = parsed.Usage.PromptTokens
+		u.CompletionTokens = parsed.Usage.CompletionTokens
+		if parsed.Usage.PromptTokensDetails != nil {
+			u.CachedTokens = parsed.Usage.PromptTokensDetails.CachedTokens
 		}
-		if out.Usage.CompletionTokensDetails != nil {
-			u.ReasoningTokens = out.Usage.CompletionTokensDetails.ReasoningTokens
+		if parsed.Usage.CompletionTokensDetails != nil {
+			u.ReasoningTokens = parsed.Usage.CompletionTokensDetails.ReasoningTokens
 		}
 	}
-	return out.Choices[0].Message.Content, u, nil
+	return parsed.Choices[0].Message.Content, u, nil
 }

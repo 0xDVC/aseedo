@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -10,11 +11,23 @@ import (
 	"syscall"
 	"time"
 
+	"aseedo/internal/audio/capturecmd"
 	"aseedo/internal/server"
 	"aseedo/internal/settings"
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "audio-capture" {
+		if err := capturecmd.Run(); err != nil {
+			fmt.Fprintf(os.Stderr, "audio-capture: %v\n", err)
+			os.Exit(1)
+		}
+		return
+	}
+	runServer()
+}
+
+func runServer() {
 	store, err := settings.New(settings.DefaultPath(), os.Environ())
 	if err != nil {
 		log.Fatal(err)

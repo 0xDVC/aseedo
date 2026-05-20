@@ -14,16 +14,17 @@ import (
 type CommandType string
 
 const (
-	CommandAddNode       CommandType = "add_node"
-	CommandAddEdge       CommandType = "add_edge"
-	CommandDecomposeNode CommandType = "decompose_node"
-	CommandDeleteNode    CommandType = "delete_node"
-	CommandDeleteEdge    CommandType = "delete_edge"
-	CommandRenameNode    CommandType = "rename_node"
-	CommandClearGraph         CommandType = "clear_graph"
-	CommandSetNodeType        CommandType = "set_node_type"
-	CommandSetNodeAttribute   CommandType = "set_node_attribute"
-	CommandSetEdgeAttribute   CommandType = "set_edge_attribute"
+	CommandAddNode           CommandType = "add_node"
+	CommandAddEdge           CommandType = "add_edge"
+	CommandDecomposeNode     CommandType = "decompose_node"
+	CommandDeleteNode        CommandType = "delete_node"
+	CommandDeleteEdge        CommandType = "delete_edge"
+	CommandRenameNode        CommandType = "rename_node"
+	CommandClearGraph        CommandType = "clear_graph"
+	CommandSetNodeType       CommandType = "set_node_type"
+	CommandSetNodeAttribute  CommandType = "set_node_attribute"
+	CommandSetEdgeAttribute  CommandType = "set_edge_attribute"
+	CommandSetContext        CommandType = "set_context"
 )
 
 // Command is one mutation in a batch.
@@ -46,6 +47,9 @@ type Command struct {
 	Parent   string      `json:"parent,omitempty"`
 	Children []Command   `json:"children,omitempty"`
 	Label    string      `json:"label,omitempty"`
+	// set_context fields.
+	Domain      string `json:"domain,omitempty"`
+	Description string `json:"description,omitempty"`
 }
 
 // BatchResult is returned after a successful command batch.
@@ -225,6 +229,8 @@ func applyCommand(g *Graph, cmd Command, now time.Time) error {
 		return setNodeAttribute(g, cmd)
 	case CommandSetEdgeAttribute:
 		return setEdgeAttribute(g, cmd)
+	case CommandSetContext:
+		return setContext(g, cmd)
 	default:
 		return fmt.Errorf("unknown command type %q", cmd.Type)
 	}
@@ -248,7 +254,7 @@ func addNode(g *Graph, cmd Command, now time.Time) error {
 	}
 	g.Nodes[cmd.NodeID] = Node{
 		ID:        cmd.NodeID,
-		Name:      cmd.Name,
+		Name:      ShortNodeName(cmd.Name),
 		Type:      nt,
 		ParentID:  cmd.Parent,
 		CreatedAt: now,
@@ -357,7 +363,7 @@ func renameNode(g *Graph, cmd Command) error {
 	if err != nil {
 		return err
 	}
-	node.Name = cmd.NewName
+	node.Name = ShortNodeName(cmd.NewName)
 	g.Nodes[node.ID] = node
 	return nil
 }
@@ -491,5 +497,17 @@ func setEdgeAttribute(g *Graph, cmd Command) error {
 		edge.Attributes[cmd.Key] = cmd.Value
 	}
 	g.Edges[cmd.EdgeID] = edge
+	return nil
+}
+
+func setContext(g *Graph, cmd Command) error {
+	if strings.TrimSpace(cmd.Name) == "" {
+		return errors.New("set_context requires name")
+	}
+	g.Context = &Context{
+		Name:        cmd.Name,
+		Domain:      cmd.Domain,
+		Description: cmd.Description,
+	}
 	return nil
 }

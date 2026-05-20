@@ -1,8 +1,8 @@
 # Contributing to Aseedo
 
-Thanks for your interest — **contributions are welcome from everywhere**. This project is small and opinionated on purpose: we want a codebase that stays easy to navigate so we can ship **good, fast incremental changes**, not a pile of clever one-offs.
+If you want to send a patch, you're welcome to. The repo is small on purpose: I'd rather keep it easy to read and ship small, solid changes than collect clever abstractions.
 
-Direction and status live in the **[README](README.md)** roadmap. Release numbers follow **[VERSIONING.md](VERSIONING.md)** (Semantic Versioning 2.0.0). By submitting a contribution, you agree that your work is licensed under the [MIT License](LICENSE).
+Status and roadmap are in the [README](README.md). Tags follow [VERSIONING.md](VERSIONING.md) (SemVer 2.0.0). By contributing, you agree your work is under the [MIT License](LICENSE).
 
 ## Table of contents
 
@@ -19,11 +19,11 @@ Direction and status live in the **[README](README.md)** roadmap. Release number
 
 ## How we work here
 
-Aseedo did not spring from a blank page. Much of the server and harness was **forked, ported, and adapted** from earlier work (including patterns from [Autopreso](https://github.com/kunchenguid/autopreso)). Plans and drafts often use **AI assistance** — and we still use those tools day to day.
+Aseedo didn't start from zero. A lot of the server harness comes from [Autopreso](https://github.com/kunchenguid/autopreso), ported and bent toward architecture graphs instead of live deck editing. We use AI tools while building; that's normal. What matters in review is what lands in the tree: readable, focused, tested where it counts, and consistent with how the system already works.
 
-That is normal. In review we care whether the **result** is understandable, focused, tested where it matters, and aligned with how the system already works: **Go owns the graph**; the browser **projects** it to Excalidraw.
+The split is simple. **Go owns the graph.** The browser projects it to Excalidraw. The LLM proposes command JSON; the processor accepts or rejects it. Don't add a second mutation path because one call site was awkward.
 
-We are not looking for perfection on the first try. We *are* trying to avoid chaos: parallel abstractions, mystery diffs, and markdown nobody asked for.
+I'm not asking for perfect first drafts. I am asking you not to dump parallel abstractions, drive-by reformats, or docs nobody requested.
 
 ## Getting started
 
@@ -32,7 +32,11 @@ We are not looking for perfection on the first try. We *are* trying to avoid cha
 - Go 1.22+
 - [Bun](https://bun.sh) for the frontend
 - Git
-- **STT (pick one):** Moonshine sidecar on **macOS or Linux** (`autopreso-moonshine` on `PATH` today; Aseedo-built binary planned) **or** OpenAI Realtime (`apiKeys.openai`, any OS). Moonshine does not run on Windows. See README § Speech-to-text.
+- Speech-to-text, pick one:
+  - **Moonshine** on macOS or Linux (`autopreso-moonshine` on `PATH` for now; our own binary is planned), or
+  - **OpenAI Realtime** (`apiKeys.openai` in settings; works on any OS Moonshine doesn't)
+
+For **sidecar** mic capture during calls, install **ffmpeg** on the machine that runs `./aseedo`. Details are in the README audio section.
 
 ### Development setup
 
@@ -45,85 +49,84 @@ cd frontend && bun install && bun run build && cd ..
 go test ./...
 go vet ./...
 
-go build -o aseedo ./cmd/server
+go build -o aseedo ./cmd/aseedo
 ./aseedo
 ```
 
-Open **http://127.0.0.1:3210**. For faster iteration while hacking the UI, run `bun run dev` in `frontend/` (proxies `/ws` and `/api` to the Go server).
+Open http://127.0.0.1:3210. If you're only touching the UI, `bun run dev` in `frontend/` proxies `/ws` and `/api` to the Go server on 3210.
 
-Useful env vars are listed in the [README](README.md) (`ASEEDO_FAST_LISTEN`, Moonshine paths, etc.).
+Env vars (`ASEEDO_FAST_LISTEN`, Moonshine paths, audio capture overrides) are listed in the [README](README.md).
 
 ## Project structure
 
 ```
 aseedo/
-├── cmd/server/              # HTTP + WebSocket entrypoint
+├── cmd/aseedo/                 # Server + `audio-capture` subcommand (one binary)
 ├── internal/
-│   ├── graph/               # Domain graph, command processor, lint
-│   ├── server/              # WS protocol, agent pipeline, apply helpers
-│   ├── session/             # Session token, cost, clarification state
-│   ├── agent/               # LLM → command JSON
-│   ├── transcription/       # Moonshine / OpenAI Realtime STT
-│   └── transcript/          # Turn queue, trivial-utterance filter
-├── frontend/
-│   └── src/
-│       ├── domain-to-excalidraw.ts   # Graph → Excalidraw projection
-│       ├── architecture-glyphs/      # Glyph catalog + resolve
-│       └── main.tsx                  # SPA, mic, clarification UI
-├── frontend/public/architecture-glyphs/sources/  # .excalidrawlib inputs
+│   ├── graph/                  # Domain graph, command processor, lint
+│   ├── server/                 # WebSocket protocol, agent pipeline
+│   ├── session/                # Session token, cost, clarification state
+│   ├── agent/                  # LLM → command JSON
+│   ├── transcription/          # Moonshine / OpenAI Realtime STT
+│   ├── transcript/             # Turn queue, trivial-utterance filter
+│   └── audio/capture/          # Sidecar spawn + JSONL client
+├── frontend/src/
+│   ├── app/                    # Entry (main.tsx, App shell)
+│   ├── features/               # workspace, audio, canvas, session, clarification
+│   └── shared/                 # projection, layout, glyphs, canvas sync
+├── frontend/public/architecture-glyphs/sources/
 ├── scripts/prepare-glyphs.mjs
-└── mocks/                   # Sample interview transcripts (fixtures / QA)
+└── mocks/                      # Sample transcripts (fixtures / QA)
 ```
 
 ## Coding with taste
 
-“Taste” here is not bikeshedding — it is how we keep the processor and protocol **trustworthy** under messy speech.
+"Taste" here isn't font choices. It's how we keep the processor honest when speech is messy.
 
-We borrow from [Effective Go](https://go.dev/doc/effective_go) and a simple rule: **prefer representations and data flow that fold special cases into one path**. Use conditionals for real domain edges, not bookkeeping you could eliminate with a better structure.
+We follow [Effective Go](https://go.dev/doc/effective_go) and one habit I keep coming back to: **shape the data so special cases collapse into one path.** Branch on real domain edges, not bookkeeping you could delete with a better struct.
 
-When you propose a change, it helps to name the trade explicitly: what wins over what, and why (e.g. velocity in a stub vs hardness on the persistence path).
+When you open a PR, say what trade you're making. Fast stub vs hard persistence path. Sidecar velocity vs virtual-mic tee later. That saves everyone a round of "why did you do it this way?"
 
-| Dimension | What we optimize for |
-|-----------|----------------------|
-| **Product** | Interview-grade clarity: don’t guess when a name is ambiguous |
-| **System** | Server-owned graph; partial failure must not corrupt state |
-| **Quality** | Tests on `internal/graph` and WS paths; lighter bar on glue code |
+| Lens | What we care about |
+|------|-------------------|
+| Product | In an interview, guessing a duplicate node name is worse than asking |
+| System | Server-owned graph; partial failure must not leave a torn graph |
+| Quality | Heavy tests on `internal/graph` and WS paths; lighter on glue |
 
-**Do**
+Do:
 
-- Handle errors with context; use `errors.As` for typed domain errors (e.g. ambiguity).
-- Keep command application **atomic** — clone, apply all, commit or reject as a batch.
-- Match existing package boundaries; extend `graph.Command` and the processor before adding parallel mutation paths.
-- Write tests that read like specifications (table-driven where it helps).
+- Handle errors with context; use `errors.As` for typed domain errors (ambiguity, etc.).
+- Apply commands **atomically**: clone, apply the batch, commit or reject as a unit.
+- Extend `graph.Command` and the processor before inventing another way to mutate the graph.
+- Write tests that read like specs; table-driven is fine when it clarifies cases.
 
-**Don’t**
+Don't:
 
-- Add a second way to mutate the graph “just for this call site.”
-- Hide control flow in clever one-liners or nested ternaries.
-- Reformat unrelated files or expand scope beyond the issue.
-- Ship opaque AI output you cannot explain in review.
+- Add a shadow mutation path "just for this handler."
+- Hide control flow in nested ternaries or cute one-liners.
+- Reformat files you didn't need to touch.
 
-AI is fine for exploration and drafts. Treat it as **starting material**: run tests, then own every line you submit.
+AI drafts are fine. Run the tests, read the diff, own what you ship.
 
 ## Go
 
 ### Style
 
-- Follow standard `gofmt` / `go vet`.
-- Export only what other packages need; document non-obvious exports.
-- Prefer **sentinel errors** or small error types over string matching.
-- Log at boundaries (`server`, `transcription`); avoid logging inside hot graph loops unless diagnostic.
+- `gofmt` / `go vet` as usual.
+- Export only what other packages need; comment exports that aren't obvious.
+- Prefer sentinel errors or small error types over `strings.Contains` on error text.
+- Log at boundaries (`server`, `transcription`); skip noisy logs in hot graph loops unless you're debugging.
 
 ### Examples
 
 ```go
-// ✅ Good — typed error, single resolution path, no mutation on ambiguity
+// Good: typed error, graph unchanged on ambiguity
 func (s *Server) applyGraphCommands(commands []graph.Command, logPrefix string) bool {
 	res, err := s.session.ApplyBatch(commands)
 	if err != nil {
 		var amb *graph.AmbiguousRefError
 		if errors.As(err, &amb) {
-			// broadcast graph:ambiguous with pending correlation; graph unchanged
+			// broadcast graph:ambiguous with pending correlation
 			return false
 		}
 		s.hub.broadcast(message{Type: "error", Message: "graph: " + err.Error()})
@@ -134,20 +137,19 @@ func (s *Server) applyGraphCommands(commands []graph.Command, logPrefix string) 
 	return true
 }
 
-// ❌ Avoid — stringly-typed errors, graph may be half-updated, unclear contract
+// Avoid: string matching, possible half-applied state
 func apply(cmds []graph.Command) {
 	res, err := proc.Apply(cmds)
 	if err != nil && strings.Contains(err.Error(), "ambiguous") {
 		log.Println("ambiguous?")
 		return
 	}
-	// still broadcast update even when err != nil
 	broadcast(res)
 }
 ```
 
 ```go
-// ✅ Good — atomic batch on a clone; commit only if every command succeeds
+// Good: batch runs on a clone; commit only if everything applies
 func (p *Processor) ApplyBatch(commands []Command) (BatchResult, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -165,11 +167,11 @@ func (p *Processor) ApplyBatch(commands []Command) (BatchResult, error) {
 	return BatchResult{Graph: p.graph.ToFlowGraph()}, nil
 }
 
-// ❌ Avoid — apply in place one-by-one; partial state on failure
+// Avoid: apply in place; failure leaves a torn graph
 func (p *Processor) ApplyBatch(commands []Command) error {
 	for _, c := range commands {
 		if err := p.applyOne(c); err != nil {
-			return err // caller now has a torn graph
+			return err
 		}
 	}
 	return nil
@@ -177,23 +179,23 @@ func (p *Processor) ApplyBatch(commands []Command) error {
 ```
 
 ```go
-// ✅ Good — comment explains invariant, not syntax
+// Good: documents an invariant
 // ApplyBatch runs on a clone so ambiguous name resolution never mutates p.graph.
 
-// ❌ Avoid — states the obvious
+// Avoid: noise
 // Lock the mutex
 p.mu.Lock()
 ```
 
 ## TypeScript / frontend
 
-- **Strict** TypeScript; avoid `any` — use `unknown` and narrow.
-- Domain nodes use `customData.aseedo` — keep projection and canvas sync in sync (`domain-to-excalidraw.ts`, `canvas-graph-sync.ts`).
-- Server-owned shapes are **locked** in Excalidraw; user sketches stay editable.
-- Prefer `useCallback` / refs for WS and mic lifecycle; don’t leak listeners across reconnects.
+- Strict TypeScript. No `any`; use `unknown` and narrow.
+- Domain nodes carry `customData.aseedo`. Keep projection and canvas sync aligned (`shared/projection/domain-to-excalidraw.ts`, `shared/canvas/canvas-graph-sync.ts`).
+- Server-owned shapes stay locked in Excalidraw; user sketches stay editable.
+- WS and mic lifecycle: `useCallback` / refs so reconnects don't leak listeners.
 
 ```typescript
-// ✅ Good — narrow WS messages, explicit kinds
+// Good: parse and narrow WS messages
 function parseMessage(input: unknown): ParseResult<Message> {
   const parsed = parseJson(input);
   if (!parsed.ok || !isRecord(parsed.value) || typeof parsed.value.type !== "string") {
@@ -201,15 +203,15 @@ function parseMessage(input: unknown): ParseResult<Message> {
   }
   switch (parsed.value.type) {
     case "graph:ambiguous":
-      // validate correlationId, candidates, then return typed message
+      // validate correlationId, candidates, return typed message
       ...
   }
 }
 
-// ❌ Avoid — trust the wire format
+// Avoid: trust the wire
 function onMessage(ev: MessageEvent) {
   const msg = JSON.parse(ev.data);
-  setGraph(msg.graph); // might be undefined; might be stale shape
+  setGraph(msg.graph);
 }
 ```
 
@@ -225,7 +227,7 @@ git checkout -b docs/contributing-examples
 
 ### Commits
 
-Short, imperative subject lines are fine. Conventional commits are welcome but not required:
+Short imperative subjects are fine. Conventional commits are optional:
 
 ```
 feat: surface graph lint warnings in UI
@@ -235,37 +237,35 @@ test: ambiguous edge apply round-trip
 
 ### Before you open a PR
 
-1. Search issues and discussions for overlap.
-2. For non-trivial work, open an issue with problem + approach (a paragraph is enough).
-3. Link the PR to that thread when you can.
+1. Search issues for overlap.
+2. Non-trivial work: open an issue with the problem and your approach. A paragraph is enough.
+3. Link the PR to that issue when you can.
 
 ### Pull request checklist
 
-- One coherent change when possible.
+- One coherent change when you can split it that way.
 - `go test ./...` and `go vet ./...`; `cd frontend && bun run build` if you touched the SPA.
-- Describe **what / why / how tested** in the PR body.
-- No drive-by refactors or extra policy docs unless we asked.
+- PR body: what changed, why, how you tested.
+- No drive-by refactors or extra policy docs unless we asked for them.
 
 ## Testing
 
 ```sh
-# Go (prefer fresh runs while debugging)
 go clean -testcache
 go test -count=1 ./...
-
 go vet ./...
 
-# Frontend
 cd frontend && bun run build
 ```
 
-Put tests next to the code they protect:
+Tests live next to what they protect:
 
-- **Processor / ambiguity / lint** → `internal/graph/*_test.go`
-- **Session / clarification** → `internal/session/*_test.go`
-- **WS protocol** → `internal/server/server_test.go`
+- Processor, ambiguity, lint → `internal/graph/*_test.go`
+- Session / clarification → `internal/session/*_test.go`
+- WebSocket protocol → `internal/server/server_test.go`
+- Audio sidecar wiring → `internal/audio/...`
 
-Golden command JSON files in tests are preferred over mocking the entire LLM for graph behavior.
+For graph behavior, prefer golden command JSON in tests over mocking the whole LLM.
 
 ## Submitting changes
 
@@ -273,14 +273,14 @@ Golden command JSON files in tests are preferred over mocking the entire LLM for
 git push origin feat/your-branch
 ```
 
-Open a PR against the default branch on GitHub. Maintainers may request revisions for clarity, fit, or missing tests — that is normal.
+Open a PR against the default branch on GitHub. Revisions for clarity, fit, or missing tests are normal.
 
 ## Third-party assets
 
-Architecture **glyph** libraries under `frontend/public/architecture-glyphs/sources/` are third-party `.excalidrawlib` files. Respect each file’s license; the MIT license covers **our** code, not those packs. After adding libraries, update `manifest.json` and run `node scripts/prepare-glyphs.mjs`.
+Glyph libraries under `frontend/public/architecture-glyphs/sources/` are third-party `.excalidrawlib` files. Check each pack's license. MIT covers our code, not those assets. After adding libraries, update `manifest.json` and run `node scripts/prepare-glyphs.mjs`.
 
 ## Questions
 
-Open an issue with **“CONTRIBUTING clarification: …”** or start a discussion on GitHub. If something in this doc is wrong, a PR that fixes the doc is welcome.
+Open an issue titled `CONTRIBUTING clarification: …` or start a discussion on GitHub. If this file is wrong, a doc fix PR is welcome.
 
-Thank you for helping make Aseedo a tool people can trust in a live interview.
+The goal is a tool you can run in a live interview without the graph lying to you. Patches that move us toward that are appreciated.

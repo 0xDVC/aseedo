@@ -21,7 +21,13 @@ func Run(ctx context.Context, cfg Config, current graph.Graph, userUtterance str
 		return nil, ChatUsage{}, fmt.Errorf("marshal graph: %w", err)
 	}
 	system := systemPrompt(cfg.ExtraInstructions)
-	user := userMessage(graphJSON, userUtterance, earlierVoiceTurns)
+	var contextName, contextDomain, contextDescription string
+	if current.Context != nil {
+		contextName = current.Context.Name
+		contextDomain = current.Context.Domain
+		contextDescription = current.Context.Description
+	}
+	user := userMessage(graphJSON, userUtterance, contextName, contextDomain, contextDescription, earlierVoiceTurns)
 	var content string
 	var usage ChatUsage
 	switch cfg.Provider {
@@ -48,6 +54,7 @@ type graphPromptNode struct {
 }
 
 type graphPromptCompact struct {
+	Context   *graph.Context    `json:"context,omitempty"`
 	Note      string            `json:"_note,omitempty"`
 	NodeCount int               `json:"nodeCount"`
 	EdgeCount int               `json:"edgeCount"`
@@ -89,6 +96,7 @@ func marshalGraphForPrompt(g graph.Graph) (string, error) {
 		note := fmt.Sprintf("full graph JSON exceeded %d bytes; compact view: %d of %d nodes (newest first), edge list omitted (%d total edges); use node id/name when issuing commands",
 			maxGraphJSONBytes, len(nodes), len(brief), edgeN)
 		return json.Marshal(graphPromptCompact{
+			Context:   g.Context,
 			Note:      note,
 			NodeCount: len(brief),
 			EdgeCount: edgeN,

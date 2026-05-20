@@ -7,12 +7,12 @@
     },
     "db.cylinder": {
       "sourceFile": "software-architecture.excalidrawlib",
-      "libraryIndex": 0,
+      "libraryIndex": 1,
       "defaultSize": { "width": 120, "height": 80 }
     },
     "mq.pipe": {
       "sourceFile": "software-architecture.excalidrawlib",
-      "libraryIndex": 1,
+      "libraryIndex": 3,
       "defaultSize": { "width": 90, "height": 140 }
     },
     "cache.diamond": {
@@ -22,17 +22,17 @@
     },
     "actor.person": {
       "sourceFile": "software-architecture.excalidrawlib",
-      "libraryIndex": 3,
+      "libraryIndex": 0,
       "defaultSize": { "width": 90, "height": 140 }
     },
     "client.browser": {
       "sourceFile": "software-architecture.excalidrawlib",
-      "libraryIndex": 4,
+      "libraryIndex": 5,
       "defaultSize": { "width": 100, "height": 120 }
     },
     "app.server": {
       "sourceFile": "software-architecture.excalidrawlib",
-      "libraryIndex": 5,
+      "libraryIndex": 4,
       "defaultSize": { "width": 130, "height": 80 }
     },
     "client.mobile": {
@@ -74,12 +74,22 @@
     }
   ],
   "resolve": {
+    "labelIndexPrefixes": [
+      "generic.",
+      "db.",
+      "mq.",
+      "cache.",
+      "client.",
+      "actor.",
+      "app.",
+      "arch."
+    ],
     "fallback": "generic.box",
     "byNodeType": {
       "database": "db.cylinder",
       "external": "generic.box",
       "system": "generic.box",
-      "service": "app.server",
+      "service": "arch.server",
       "component": "generic.box",
       "client": "client.browser",
       "queue": "mq.queue",
@@ -90,6 +100,9 @@
       "worker": "aws.lambda"
     },
     "byKeyword": [
+      { "match": ["unique id generator", "id generator", "snowflake id", "snowflake", "uuid generator", "ulid"], "glyph": "generic.box" },
+      { "match": ["api service", "api tier", "api server", "web server", "backend api", "rest api"], "glyph": "app.server" },
+      { "match": ["url database", "sql database", "mongodb", "mongo", "cassandra", "cockroachdb"], "glyph": "db.cylinder" },
       { "match": ["redis", "memcached", "elasticache"], "glyph": "cache.diamond" },
       { "match": ["azure cache for redis"], "glyph": "azure.azure-cache-for-redis" },
       { "match": ["cosmos"], "glyph": "azure.azure-cosmos-db" },
@@ -116,8 +129,8 @@
       { "match": ["athena"], "glyph": "aws.athena" },
       { "match": ["glue"], "glyph": "aws.glue" },
       { "match": ["opensearch", "elasticsearch"], "glyph": "aws.opensearch-service" },
-      { "match": ["postgres", "postgresql"], "glyph": "azure.azure-database-for-postgres" },
-      { "match": ["mysql", "mariadb"], "glyph": "azure.azure-database-for-mysql" },
+      { "match": ["postgres", "postgresql", "pg"], "glyph": "azure.azure-database-for-postgres" },
+      { "match": ["mysql", "mariadb", "maria"], "glyph": "azure.azure-database-for-mysql" },
       { "match": ["azure sql"], "glyph": "azure.azure-sql-database" },
       { "match": ["docker", "container"], "glyph": "arch.docker" },
       { "match": ["slack"], "glyph": "arch.slack" },
@@ -126,15 +139,14 @@
       { "match": ["wordpress"], "glyph": "saas.wordpress" },
       { "match": ["queue", "rabbit", "rabbitmq", "pubsub", "nats"], "glyph": "mq.queue" },
       { "match": ["topic"], "glyph": "mq.topic" },
-      { "match": ["mongo", "mongodb", "sql database", "cassandra", "cockroachdb"], "glyph": "db.cylinder" },
       { "match": ["mobile", "ios", "android", "phone", "iphone"], "glyph": "client.mobile" },
-      { "match": ["browser", "spa", "frontend", "web", "ui", "website"], "glyph": "client.browser" },
-      { "match": ["user", "person", "actor", "human", "customer", "client"], "glyph": "actor.person" },
-      { "match": ["vpc", "subnet"], "glyph": "arch.vpc" },
-      { "match": ["load balancer", "nginx", "haproxy", "alb", "nlb", "elb", "reverse proxy"], "glyph": "aws.elb" },
+      { "match": ["browser", "spa", "frontend", "website"], "glyph": "client.browser" },
+      { "match": ["end user", "human user", "person", "actor", "human", "customer"], "glyph": "actor.person" },
+      { "match": ["vpc", "subnet"], "glyph": "aws.vpc" },
+      { "match": ["load balancer", "nginx", "haproxy", "alb", "nlb", "elb", "reverse proxy", "lb"], "glyph": "aws.elb" },
       { "match": ["firewall", "waf"], "glyph": "aws.waf" },
       { "match": ["cron", "scheduler", "cronjob"], "glyph": "aws.scheduler" },
-      { "match": ["worker", "consumer", "processor", "daemon", "background"], "glyph": "aws.lambda" },
+      { "match": ["worker", "consumer", "daemon", "background"], "glyph": "aws.lambda" },
       { "match": ["blob", "minio", "gcs", "cloud storage"], "glyph": "aws.s3" },
       { "match": ["notification", "push", "alert"], "glyph": "aws.sns" },
       { "match": ["email", "smtp", "sendgrid", "ses"], "glyph": "arch.email" },

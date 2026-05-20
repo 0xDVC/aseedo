@@ -35,15 +35,23 @@ func geminiGenerateContent(ctx context.Context, cfg Config, system, user string)
 		return "", ChatUsage{}, err
 	}
 
-	result, err := client.Models.GenerateContent(ctx, cfg.Model, genai.Text(user), genCfg)
+	type genResult struct {
+		resp *genai.GenerateContentResponse
+		err  error
+	}
+	out, err := withRetry(ctx, "gemini", func() (genResult, error) {
+		r, e := client.Models.GenerateContent(ctx, cfg.Model, genai.Text(user), genCfg)
+		return genResult{resp: r, err: e}, e
+	})
 	if err != nil {
 		return "", ChatUsage{}, err
 	}
+	result := out.resp
 	if result == nil {
 		return "", ChatUsage{}, fmt.Errorf("gemini: nil response")
 	}
-	out := strings.TrimSpace(result.Text())
-	if out == "" {
+	text := strings.TrimSpace(result.Text())
+	if text == "" {
 		return "", ChatUsage{}, fmt.Errorf("gemini: empty model text")
 	}
 
@@ -54,5 +62,5 @@ func geminiGenerateContent(ctx context.Context, cfg Config, system, user string)
 		u.CachedTokens = int(meta.CachedContentTokenCount)
 		u.ReasoningTokens = int(meta.ThoughtsTokenCount)
 	}
-	return out, u, nil
+	return text, u, nil
 }

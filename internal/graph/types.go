@@ -61,10 +61,19 @@ type Edge struct {
 	Attributes map[string]string `json:"attributes,omitempty"`
 }
 
+// Context describes what the user is designing — the semantic frame
+// for interpreting voice utterances.
+type Context struct {
+	Name        string `json:"name"`
+	Domain      string `json:"domain,omitempty"`
+	Description string `json:"description,omitempty"`
+}
+
 // Graph stores nodes and edges in memory.
 type Graph struct {
-	Nodes map[string]Node `json:"nodes"`
-	Edges map[string]Edge `json:"edges"`
+	Context *Context        `json:"context,omitempty"`
+	Nodes   map[string]Node `json:"nodes"`
+	Edges   map[string]Edge `json:"edges"`
 }
 
 // New returns an empty architecture graph.
@@ -78,6 +87,10 @@ func New() Graph {
 // Clone returns an independent graph with duplicated node and edge maps.
 func (g Graph) Clone() Graph {
 	next := New()
+	if g.Context != nil {
+		c := *g.Context
+		next.Context = &c
+	}
 	for id, node := range g.Nodes {
 		next.Nodes[id] = node
 	}
@@ -104,27 +117,35 @@ func CanonicalNodeType(nt NodeType) NodeType {
 	}
 	s := strings.ToLower(strings.TrimSpace(string(nt)))
 	switch s {
-	case "frontend", "ui", "spa", "browser", "web", "webapp", "web_app", "desktop_app":
+	case "frontend", "ui", "spa", "browser", "web", "webapp", "web_app", "desktop_app",
+		"mobile", "mobile_app", "ios", "android":
 		return NodeClient
 	case "microservice", "svc", "api":
 		return NodeService
 	case "app", "module", "lib", "library":
 		return NodeComponent
-	case "postgres", "pg", "mysql", "mongo", "sql", "rds", "dynamodb", "cockroachdb":
+	case "postgres", "pg", "mysql", "mongo", "sql", "rds", "dynamodb", "cockroachdb",
+		"postgress", "cassandra", "mongodb", "nosql", "no_sql", "elasticsearch",
+		"elastic_search", "relational_database", "rdbms":
 		return NodeDatabase
-	case "third_party", "saas", "stripe", "twilio", "sendgrid":
+	case "third_party", "saas", "stripe", "twilio", "sendgrid",
+		"payment_processor", "external_api":
 		return NodeExternal
-	case "kafka", "rabbitmq", "sqs", "pubsub", "nats", "message_broker", "topic", "mq":
+	case "kafka", "rabbitmq", "sqs", "pubsub", "nats", "message_broker", "topic", "mq",
+		"cfka", "rabbit_mq", "rabbit", "kinesis", "eventbridge":
 		return NodeQueue
-	case "redis", "memcached", "cache", "cdn", "varnish":
+	case "redis", "memcached", "cache", "cdn", "varnish",
+		"reddis", "reddest", "elasticache":
 		return NodeCache
 	case "lb", "alb", "nlb", "elb", "nginx", "haproxy", "load_balancer", "reverse_proxy":
 		return NodeLoadBalancer
 	case "gateway", "api_gateway", "bff", "firewall", "waf", "ingress":
 		return NodeGateway
-	case "s3", "gcs", "blob", "minio", "storage", "object_store":
+	case "s3", "gcs", "blob", "minio", "storage", "object_store",
+		"blob_store", "blob_storage":
 		return NodeStorage
-	case "worker", "cron", "scheduler", "job", "consumer", "processor", "daemon":
+	case "worker", "cron", "scheduler", "job", "consumer", "processor", "daemon",
+		"relay", "background_worker", "batch_processor":
 		return NodeWorker
 	default:
 		return NodeComponent

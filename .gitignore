@@ -6,6 +6,10 @@
 docs/
 mocks/
 
+# Built binaries at repo root (go build -o aseedo ./cmd/aseedo)
+/aseedo
+/aseedo-audio
+
 # Frontend (Bun / Vite / npm)
 /frontend/node_modules/
 /frontend/dist/

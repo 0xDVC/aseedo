@@ -1,8 +1,10 @@
 package server
 
 import (
+	"encoding/json"
 	"errors"
 	"log"
+	"os"
 
 	"aseedo/internal/graph"
 )
@@ -38,7 +40,7 @@ func (s *Server) applyGraphCommands(commands []graph.Command, logPrefix string) 
 	fg := res.Graph
 	s.hub.broadcast(message{Type: "graph:update", Graph: &fg})
 	s.syncTranscriptionVocabulary()
-	log.Printf("%s: graph:update nodes=%d edges=%d", logPrefix, len(fg.Nodes), len(fg.Edges))
+	logGraphUpdate(logPrefix, fg)
 	return true
 }
 
@@ -58,6 +60,19 @@ func (s *Server) applyUndoRedo(undo bool, logPrefix string) bool {
 	fg := res.Graph
 	s.hub.broadcast(message{Type: "graph:update", Graph: &fg})
 	s.syncTranscriptionVocabulary()
-	log.Printf("%s: graph:update nodes=%d edges=%d", logPrefix, len(fg.Nodes), len(fg.Edges))
+	logGraphUpdate(logPrefix, fg)
 	return true
+}
+
+func logGraphUpdate(logPrefix string, fg graph.FlowGraph) {
+	log.Printf("%s: graph:update nodes=%d edges=%d", logPrefix, len(fg.Nodes), len(fg.Edges))
+	if os.Getenv("ASEEDO_DEBUG_GRAPH") == "" {
+		return
+	}
+	b, err := json.MarshalIndent(fg, "", "  ")
+	if err != nil {
+		log.Printf("%s: graph dump marshal: %v", logPrefix, err)
+		return
+	}
+	log.Printf("%s: graph dump:\n%s", logPrefix, string(b))
 }

@@ -7,16 +7,24 @@ import (
 	"context"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 )
 
-// maxPartialBytes caps accumulated non-final text to prevent unbounded memory growth
-// if a session never sends a Final chunk.
-const maxPartialBytes = 256 << 10 // 256 KiB
+const (
+	// maxPartialBytes caps accumulated non-final text to prevent unbounded memory growth
+	// if a session never sends a Final chunk.
+	maxPartialBytes = 256 << 10 // 256 KiB
 
-// maxCoalescedBatchRunes caps how much queued text we merge into one handler call
-// (fewer round-trips to slow backends like reasoning LLMs when STT commits many short phrases).
-const maxCoalescedBatchRunes = 8000
+	// maxCoalescedBatchRunes caps how much queued text we merge into one handler call
+	// (fewer round-trips to slow backends like reasoning LLMs when STT commits many short phrases).
+	maxCoalescedBatchRunes = 8000
+
+	// debounceDelay is how long the worker pauses after the first queued utterance
+	// before dispatching. This lets rapid-fire STT commits (e.g. "Let's try coordinate."
+	// followed 200ms later by "and the payment db") merge into one LLM call.
+	debounceDelay = 750 * time.Millisecond
+)
 
 // Chunk is one client "transcript" WebSocket message.
 type Chunk struct {
@@ -47,10 +55,11 @@ type TurnQueue struct {
 	partial strings.Builder
 	sessID  int64
 
-	queue    []Utterance
-	handler  Handler
-	onError  func(error)
-	shutdown bool
+	queue       []Utterance
+	handler     Handler
+	trivial     func(string) bool
+	onError     func(error)
+	shutdown    bool
 	ctx      context.Context
 	cancel   context.CancelFunc
 }
@@ -70,6 +79,14 @@ func NewTurnQueue(parent context.Context, handler Handler) *TurnQueue {
 		q.cv.Broadcast() // unblock loop Wait after cancel without requiring Close()
 	}()
 	return q
+}
+
+// SetTrivialChecker overrides the default IsTrivialUtterance filter (e.g. graph-aware gating).
+// Call before any Feed.
+func (q *TurnQueue) SetTrivialChecker(fn func(string) bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.trivial = fn
 }
 
 // SetOnError sets an optional callback invoked (on the loop goroutine) when the handler
@@ -149,12 +166,19 @@ func (q *TurnQueue) flushFinalLocked(sessionID int64) {
 	utterance := strings.TrimSpace(q.partial.String())
 	q.partial.Reset()
 
-	if IsTrivialUtterance(utterance) {
+	if q.isTrivial(utterance) {
 		return
 	}
 
 	q.queue = append(q.queue, Utterance{Text: utterance, SessionID: sessionID})
 	q.cv.Signal()
+}
+
+func (q *TurnQueue) isTrivial(s string) bool {
+	if q.trivial != nil {
+		return q.trivial(s)
+	}
+	return IsTrivialUtterance(s)
 }
 
 func (q *TurnQueue) loop(runCtx context.Context) {
@@ -173,7 +197,8 @@ func (q *TurnQueue) loop(runCtx context.Context) {
 }
 
 // dequeueLocked waits for an utterance or shutdown, copies handler pointers under lock,
-// then releases the mutex.
+// then releases the mutex. A short debounce window lets rapid STT commits accumulate
+// before dispatching to the (slow) LLM handler.
 func (q *TurnQueue) dequeueLocked(runCtx context.Context) (u Utterance, h Handler, onErr func(error), ok bool) {
 	q.mu.Lock()
 	for len(q.queue) == 0 && !q.shutdown && runCtx.Err() == nil {
@@ -186,8 +211,19 @@ func (q *TurnQueue) dequeueLocked(runCtx context.Context) (u Utterance, h Handle
 	}
 	u = q.queue[0]
 	q.queue = q.queue[1:]
+
+	// Debounce: release the lock briefly so more finals can accumulate from
+	// the STT commit path before we start the expensive LLM round-trip.
+	q.mu.Unlock()
+	select {
+	case <-time.After(debounceDelay):
+	case <-runCtx.Done():
+		return Utterance{}, nil, nil, false
+	}
+	q.mu.Lock()
+
 	// Merge any further queued items for the same session so bursty STT commits don't
-	// Coalesce queued finals so burst STT commits don't each trigger a separate slow model call.
+	// each trigger a separate slow model call.
 	var merged strings.Builder
 	merged.WriteString(u.Text)
 	batchRunes := utf8.RuneCountInString(u.Text)

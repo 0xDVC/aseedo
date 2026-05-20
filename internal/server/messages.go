@@ -13,6 +13,9 @@ type message struct {
 	WSPath              string                  `json:"wsPath,omitempty"`
 	SessionID           *int64                  `json:"sessionId,omitempty"`
 	TranscriptionEngine string                  `json:"transcriptionEngine,omitempty"`
+	// Audio coexistence (Track C): browser picks captureMode; sidecar avoids getUserMedia.
+	AudioCaptureSidecarAvailable bool   `json:"audioCaptureSidecarAvailable,omitempty"`
+	RecommendedCaptureMode       string `json:"recommendedCaptureMode,omitempty"`
 	Settings            settings.Sanitized      `json:"settings,omitempty"`
 	Status              string                  `json:"status,omitempty"`
 	Mode                string                  `json:"mode,omitempty"`

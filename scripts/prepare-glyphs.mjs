@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Reads frontend/public/architecture-glyphs/sources/*.excalidrawlib and
- * frontend/src/architecture-glyphs/manifest.json,writes glyphs.prepared.json.
+ * frontend/src/shared/glyphs/architecture-glyphs/manifest.json, writes glyphs.prepared.json.
  */
 import fs from "fs";
 import path from "path";
@@ -9,8 +9,8 @@ import { fileURLToPath } from "url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const sourcesDir = path.join(root, "frontend/public/architecture-glyphs/sources");
-const manifestPath = path.join(root, "frontend/src/architecture-glyphs/manifest.json");
-const outPath = path.join(root, "frontend/src/architecture-glyphs/glyphs.prepared.json");
+const manifestPath = path.join(root, "frontend/src/shared/glyphs/architecture-glyphs/manifest.json");
+const outPath = path.join(root, "frontend/src/shared/glyphs/architecture-glyphs/glyphs.prepared.json");
 
 function bboxOfElements(elements) {
   let minX = Infinity;
@@ -156,19 +156,25 @@ function prepareGlyph(glyphId, elements, spec, label) {
   };
 }
 
-function buildLabelIndex(glyphs, extraAliases = []) {
+function glyphAllowedInLabelIndex(glyphId, prefixes) {
+  if (!prefixes?.length) return true;
+  return prefixes.some((p) => glyphId.startsWith(p));
+}
+
+function buildLabelIndex(glyphs, extraAliases = [], labelIndexPrefixes = null) {
   const needles = new Map();
 
   for (const [glyphId, g] of Object.entries(glyphs)) {
+    if (!glyphAllowedInLabelIndex(glyphId, labelIndexPrefixes)) continue;
     if (!g.label) continue;
     const label = g.label.toLowerCase();
     needles.set(label, glyphId);
-    const words = label.split(/[^a-z0-9]+/).filter((w) => w.length >= 3);
+    const words = label.split(/[^a-z0-9]+/).filter((w) => w.length >= 4);
     for (const w of words) {
       if (!needles.has(w)) needles.set(w, glyphId);
     }
     const slug = glyphId.includes(".") ? glyphId.split(".").slice(1).join(" ") : glyphId;
-    for (const part of slug.split(/[-.]+/).filter((w) => w.length >= 3)) {
+    for (const part of slug.split(/[-.]+/).filter((w) => w.length >= 4)) {
       if (!needles.has(part)) needles.set(part, glyphId);
     }
   }
@@ -246,7 +252,11 @@ function main() {
     console.log(`autoIndex ${spec.sourceFile}: ${count} glyphs (${spec.prefix}.*)`);
   }
 
-  const labelIndex = buildLabelIndex(glyphs, manifest.resolve?.labelAliases ?? []);
+  const labelIndex = buildLabelIndex(
+    glyphs,
+    manifest.resolve?.labelAliases ?? [],
+    manifest.resolve?.labelIndexPrefixes ?? null
+  );
 
   const prepared = {
     version: 1,

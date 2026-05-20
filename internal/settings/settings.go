@@ -14,14 +14,16 @@ import (
 	"aseedo/internal/envmap"
 )
 
-const maxAgentInstructions = 100000
+const (
+	maxAgentInstructions = 100000
 
-// DefaultOpenAIModel is the bundled default agent model; keep in sync with Default().
-const DefaultOpenAIModel = "gpt-5.5"
+	// DefaultOpenAIModel is the bundled default agent model; keep in sync with Default().
+	DefaultOpenAIModel = "gpt-5.5"
 
-// DefaultGeminiModel is the bundled default when agent.provider is gemini and model is empty.
-// Use a current Flash SKU; gemini-2.5-flash may return NOT_FOUND for new API projects.
-const DefaultGeminiModel = "gemini-2.5-flash"
+	// DefaultGeminiModel is the bundled default when agent.provider is gemini and model is empty.
+	// Use a current Flash SKU; gemini-2.5-flash may return NOT_FOUND for new API projects.
+	DefaultGeminiModel = "gemini-2.5-flash"
+)
 
 // Settings is the persisted configuration shape.
 type Settings struct {

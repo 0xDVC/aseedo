@@ -85,7 +85,7 @@ body:
       placeholder: |
         go version go1.24 …
 
-        go run ./cmd/server
+        go run ./cmd/aseedo
         # or: ASEEDO_PORT=3210 go run …
 
         Browser: Firefox 128 (only if relevant)

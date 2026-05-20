@@ -8,8 +8,9 @@ import (
 // FlowGraph is the JSON shape for graph:update: domain nodes/edges
 // for clients (Excalidraw adapter, or any renderer).
 type FlowGraph struct {
-	Nodes []FlowNode `json:"nodes"`
-	Edges []FlowEdge `json:"edges"`
+	Context *Context   `json:"context,omitempty"`
+	Nodes   []FlowNode `json:"nodes"`
+	Edges   []FlowEdge `json:"edges"`
 }
 
 // FlowNode is one node in the graph:update WebSocket payload.
@@ -69,8 +70,9 @@ func (g Graph) ToFlowGraph() FlowGraph {
 	sort.Slice(edges, func(i, j int) bool { return edges[i].ID < edges[j].ID })
 
 	out := FlowGraph{
-		Nodes: make([]FlowNode, 0, len(nodes)),
-		Edges: make([]FlowEdge, 0, len(edges)),
+		Context: g.Context,
+		Nodes:   make([]FlowNode, 0, len(nodes)),
+		Edges:   make([]FlowEdge, 0, len(edges)),
 	}
 	for _, node := range nodes {
 		out.Nodes = append(out.Nodes, FlowNode{

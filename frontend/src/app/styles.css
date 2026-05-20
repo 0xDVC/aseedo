@@ -43,6 +43,45 @@ body {
   background: #f4f6f8;
 }
 
+.design-context {
+  position: absolute;
+  top: max(12px, env(safe-area-inset-top));
+  left: max(12px, env(safe-area-inset-left));
+  z-index: 25;
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 10px;
+  font-size: 0.8125rem;
+  line-height: 1.35;
+  color: #1d2633;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid #c9d2de;
+  box-shadow: 0 2px 12px rgba(29, 38, 51, 0.1);
+  pointer-events: none;
+  max-width: min(360px, calc(100vw - 24px));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.design-context-label {
+  font-weight: 600;
+  color: #496684;
+  text-transform: uppercase;
+  font-size: 0.6875rem;
+  letter-spacing: 0.04em;
+}
+
+.design-context-name {
+  font-weight: 600;
+}
+
+.design-context-domain {
+  color: #5c6570;
+  font-size: 0.75rem;
+}
+
 .live-transcript {
   position: absolute;
   top: max(12px, env(safe-area-inset-top));
@@ -86,6 +125,74 @@ body {
   flex: 1 1 0;
   min-height: 0;
   height: 100%;
+}
+
+.audio-panel {
+  position: absolute;
+  bottom: max(76px, calc(16px + env(safe-area-inset-bottom) + 48px));
+  right: max(16px, env(safe-area-inset-right));
+  z-index: 30;
+  width: min(280px, calc(100vw - 32px));
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.97);
+  border: 1px solid #c9d2de;
+  box-shadow: 0 4px 20px rgba(29, 38, 51, 0.14);
+  font-size: 0.8125rem;
+}
+
+.audio-panel-title {
+  margin: 0 0 10px;
+  font-weight: 600;
+  font-size: 0.875rem;
+}
+
+.audio-panel-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 10px;
+}
+
+.audio-panel-field select {
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid #c9d2de;
+  font: inherit;
+  background: #fff;
+}
+
+.audio-panel-hint {
+  margin: 0;
+  color: #5c6570;
+  line-height: 1.35;
+  font-size: 0.75rem;
+}
+
+.mic-settings-btn {
+  position: absolute;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  right: max(72px, calc(16px + env(safe-area-inset-right) + 48px));
+  z-index: 30;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid #c9d2de;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.95);
+  cursor: pointer;
+  font-size: 1rem;
+  line-height: 1;
+  color: #344054;
+}
+
+.mic-settings-btn::before {
+  content: "⚙";
+}
+
+.mic-settings-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 /* Minimal control: small round mic, does not cover the main toolbar. */
@@ -132,6 +239,15 @@ body {
 .mic-fab:disabled {
   cursor: not-allowed;
   opacity: 0.45;
+}
+
+.mic-fab--on {
+  border-color: #c45c4a;
+  background: #fff5f3;
+}
+
+.mic-fab--on::after {
+  background-color: #c45c4a;
 }
 
 .clarification-backdrop {
@@ -223,13 +339,4 @@ body {
 .clarification-dismiss:hover {
   color: #1d2633;
   text-decoration: underline;
-}
-
-.mic-fab[aria-pressed="true"] {
-  border-color: #5b7bb2;
-  background: #f2f6ff;
-}
-
-.mic-fab[aria-pressed="true"]::after {
-  background-color: #2d4a77;
 }

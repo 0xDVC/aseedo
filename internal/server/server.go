@@ -16,6 +16,7 @@ import (
 
 	"aseedo"
 	"aseedo/internal/agent"
+	"aseedo/internal/audio/capture"
 	"aseedo/internal/cost"
 	"aseedo/internal/graph"
 	"aseedo/internal/session"
@@ -69,6 +70,9 @@ func New(opts Options) (*Server, error) {
 		hub:      newHub(),
 	}
 	s.transcriptQ = transcript.NewTurnQueue(context.Background(), s.onTranscriptUtterance)
+	s.transcriptQ.SetTrivialChecker(func(text string) bool {
+		return transcript.IsTrivialUtteranceForGraph(text, s.session.DomainGraph())
+	})
 	s.transcriptQ.SetOnError(func(err error) {
 		log.Printf("pipeline: agent turn error: %v", err)
 	})
@@ -118,7 +122,7 @@ func FastListen() bool {
 }
 
 // PrepareTranscription blocks until the configured STT backend is ready (Moonshine until "ready",
-// or OpenAI Realtime connected). cmd/server blocks on this before Listen unless [FastListen] is on.
+// or OpenAI Realtime connected). cmd/aseedo blocks on this before Listen unless [FastListen] is on.
 func (s *Server) PrepareTranscription() error {
 	if s.xcr == nil {
 		return errors.New("server: transcription manager missing")
@@ -239,11 +243,17 @@ func int64Ptr(v int64) *int64 {
 }
 
 func (s *Server) wsConfigMessage(sessionID int64) message {
+	rec := "tab"
+	if capture.Available() {
+		rec = "sidecar"
+	}
 	return message{
-		Type:                "config",
-		WSPath:              "/ws",
-		SessionID:           int64Ptr(sessionID),
-		TranscriptionEngine: s.xcr.Label(),
+		Type:                         "config",
+		WSPath:                       "/ws",
+		SessionID:                    int64Ptr(sessionID),
+		TranscriptionEngine:          s.xcr.Label(),
+		AudioCaptureSidecarAvailable: capture.Available(),
+		RecommendedCaptureMode:       rec,
 	}
 }
 
@@ -348,7 +358,7 @@ func (s *Server) enqueueCommittedTranscript(text string) {
 	}
 	// TurnQueue.flushFinalLocked may skip the agent turn for trivial text; IsTrivialUtterance
 	// here is only a hint for logs (not authoritative for enqueueing).
-	log.Printf("transcript: fed to queue (sessionId=%d trivialHeuristic=%v)", sid, transcript.IsTrivialUtterance(text))
+	log.Printf("transcript: fed to queue (sessionId=%d trivialHeuristic=%v)", sid, transcript.IsTrivialUtteranceForGraph(text, s.session.DomainGraph()))
 }
 
 func (s *Server) recordTranscriptionAudio(provider, model, b64 string) {
@@ -391,14 +401,45 @@ func (s *Server) handleWSMessage(c *client, raw []byte) {
 	switch head.Type {
 	case "audio:start":
 		var p struct {
-			SessionID string `json:"sessionId"`
+			SessionID   string `json:"sessionId"`
+			CaptureMode string `json:"captureMode"`
+			DeviceID    string `json:"deviceId"`
 		}
 		_ = json.Unmarshal(raw, &p)
 		if s.session.Mode() != session.Live || p.SessionID == "" {
 			return
 		}
+		c.stopAudioCapture()
+		mode := strings.TrimSpace(p.CaptureMode)
+		if mode == "" {
+			mode = "browser"
+		}
 		c.audioSessionID = p.SessionID
-		log.Printf("ws: audio:start sessionId=%s engine=%s", p.SessionID, s.xcr.Label())
+		c.audioCaptureMode = mode
+		log.Printf("ws: audio:start sessionId=%s captureMode=%s engine=%s", p.SessionID, mode, s.xcr.Label())
+
+		if mode == "sidecar" {
+			cap, err := capture.Start(p.DeviceID, capture.Callbacks{
+				OnFrame: func(b64 string) {
+					if s.session.Mode() != session.Live {
+						return
+					}
+					s.xcr.SendAudio(b64)
+				},
+				OnError: func(msg string) {
+					c.send(message{Type: "error", Message: "audio: " + msg})
+				},
+			})
+			if err != nil {
+				c.audioSessionID = ""
+				c.audioCaptureMode = ""
+				c.send(message{Type: "error", Message: "audio: " + err.Error()})
+				log.Printf("ws: audio sidecar start failed: %v", err)
+				return
+			}
+			c.audioCapture = cap
+		}
+
 		go func() {
 			if err := s.xcr.EnsureReady(); err != nil {
 				log.Printf("transcription: prewarm failed: %v", err)
@@ -416,6 +457,9 @@ func (s *Server) handleWSMessage(c *client, raw []byte) {
 		if p.SessionID != c.audioSessionID {
 			return
 		}
+		if c.audioCaptureMode == "sidecar" {
+			return
+		}
 		s.xcr.SendAudio(p.Audio)
 	case "stop":
 		var p struct {
@@ -425,8 +469,10 @@ func (s *Server) handleWSMessage(c *client, raw []byte) {
 		if p.SessionID != c.audioSessionID {
 			return
 		}
+		c.stopAudioCapture()
 		s.xcr.Stop()
 		c.audioSessionID = ""
+		c.audioCaptureMode = ""
 		log.Printf("ws: stop mic — session ended, new sessionId pending in config broadcast")
 		tok := s.session.End()
 		s.hub.broadcast(s.wsConfigMessage(tok.ID))
@@ -608,9 +654,20 @@ type client struct {
 	conn *websocket.Conn
 	mu   sync.Mutex // guards WebSocket writes only (send)
 
-	// audioSessionID is set/read exclusively from the per-client WS read goroutine
-	// (handleWSMessage). No lock needed as long as no other goroutine touches it.
-	audioSessionID string
+	// audioSessionID and audioCaptureMode are set/read exclusively from the per-client
+	// WS read goroutine (handleWSMessage). audioCapture is started/stopped from that loop;
+	// its OnFrame callback may run on another goroutine.
+	audioSessionID     string
+	audioCaptureMode   string
+	audioCapture       *capture.Sidecar
+}
+
+func (c *client) stopAudioCapture() {
+	if c.audioCapture != nil {
+		_ = c.audioCapture.Stop()
+		_ = c.audioCapture.Close()
+		c.audioCapture = nil
+	}
 }
 
 func newHub() *hub {
@@ -626,6 +683,7 @@ func (h *hub) add(conn *websocket.Conn) *client {
 }
 
 func (h *hub) remove(c *client) {
+	c.stopAudioCapture()
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	delete(h.clients, c)
