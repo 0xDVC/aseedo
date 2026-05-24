@@ -3,9 +3,15 @@ import { Excalidraw } from "@excalidraw/excalidraw";
 import type { OrderedExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import type { ExcalidrawImperativeAPI, NormalizedZoomValue } from "@excalidraw/excalidraw/types";
 import { useMicSession } from "../../audio/hooks/use-mic-session";
-import { AudioControls, captureModeFromConfig } from "../../audio/views/audio-controls";
-import { enumerateAudioInputs, loadDeviceId } from "../../audio/services/audio-input";
-import type { CaptureMode } from "../../audio/services/audio-input";
+import { AudioControls } from "../../audio/views/audio-controls";
+import {
+  isLoopbackDeviceName,
+  loadSidecarDevice,
+  resolveSidecarDeviceSelection,
+  resolveVoiceSidecarDevice,
+  saveSidecarDevice
+} from "../../audio/services/audio-input";
+import { fetchSidecarDevices } from "../../audio/services/sidecar-devices";
 import { pushDomainGraph } from "../../canvas/services/push-domain-graph";
 import { scheduleUserSketchPersist } from "../../canvas/services/user-sketch-persist";
 import { ClarificationModal } from "../../clarification/views/clarification-modal";
@@ -14,20 +20,34 @@ import { logIfRejectedGraphUpdate, parseWsMessage } from "../../session/services
 import { diffCanvasToPatchCommands } from "../../../shared/canvas/canvas-graph-sync";
 import type { DomainGraph } from "../../../shared/domain/domain-graph";
 import { installAseedoDevTools } from "../../../shared/dev/graph-dev-tools";
+import { emptyCostSummary, type CostSummary } from "../../../shared/cost/types";
+import { UsageMonitor } from "../../usage/views/usage-monitor";
 
 const CANVAS_ZOOM_100 = 1 as NormalizedZoomValue;
 
 export function WorkspacePage() {
   useEffect(() => {
-    const savedDevice = loadDeviceId();
-    if (savedDevice) setAudioDeviceId(savedDevice);
+    void fetchSidecarDevices().then((list) => {
+      if (!list) return;
+      const devices = [...list.devices];
+      setSidecarCaptureDevices(devices);
+      const saved = loadSidecarDevice()?.trim() ?? "";
+      const pick =
+        saved && devices.includes(saved)
+          ? saved
+          : resolveVoiceSidecarDevice("", devices, list.recommendedVoice);
+      if (pick) {
+        saveSidecarDevice(pick);
+        setSidecarDevice(pick);
+      }
+    });
   }, []);
 
   useEffect(() => {
-    console.info("[aseedo] status, transcript, and graph events log here (prefix [aseedo])");
-    if (import.meta.env.DEV) {
-      installAseedoDevTools(() => lastKnownDomainGraphRef.current);
-    }
+    console.info(
+      "[aseedo] status, transcript, and graph events log here (prefix [aseedo]); inspect graph: __aseedo.print()"
+    );
+    installAseedoDevTools(() => lastKnownDomainGraphRef.current);
   }, []);
 
   const apiRef = useRef<ExcalidrawImperativeAPI | null>(null);
@@ -37,19 +57,21 @@ export function WorkspacePage() {
   const sidecarAvailableRef = useRef(false);
   const [connection, setConnection] = useState<"connecting" | "connected" | "reconnecting">("connecting");
   const [audioPanelOpen, setAudioPanelOpen] = useState(false);
-  const [captureMode, setCaptureMode] = useState<CaptureMode>("tab");
-  const [audioDeviceId, setAudioDeviceId] = useState("");
-  const [audioInputs, setAudioInputs] = useState<MediaDeviceInfo[]>([]);
+  const [sidecarDevice, setSidecarDevice] = useState("");
+  const [sidecarCaptureDevices, setSidecarCaptureDevices] = useState<string[]>([]);
   const [sidecarAvailable, setSidecarAvailable] = useState(false);
   const [liveTranscript, setLiveTranscript] = useState("");
   const [designContext, setDesignContext] = useState<DomainGraph["context"]>(undefined);
   const [clarification, setClarification] = useState<ClarificationPrompt | null>(null);
+  const [usage, setUsage] = useState<CostSummary>(emptyCostSummary);
+  const [agentStatus, setAgentStatus] = useState<string>("idle");
+  const [usagePanelCollapsed, setUsagePanelCollapsed] = useState(false);
 
   const { micOn, toggleMic, clearMicLocal } = useMicSession({
     wsRef,
     connection,
-    captureMode,
-    audioDeviceId,
+    sidecarDevice,
+    sidecarCaptureDevices,
     sidecarAvailableRef
   });
 
@@ -162,11 +184,6 @@ export function WorkspacePage() {
   }, []);
 
   useEffect(() => {
-    if (connection !== "connected") return;
-    void enumerateAudioInputs().then(setAudioInputs);
-  }, [connection, micOn]);
-
-  useEffect(() => {
     let cancelled = false;
     let attempt = 0;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -182,15 +199,22 @@ export function WorkspacePage() {
         case "graph:update":
           if (result.value.graph !== undefined) {
             const g = result.value.graph;
-            console.info(`[aseedo] graph:update nodes=${g.nodes.length} edges=${g.edges.length}`);
-            if (import.meta.env.DEV) {
-              console.debug("[aseedo] graph payload", g);
-            }
+            const nodeSummary = g.nodes
+              .map((n) => `${n.id}${n.data.label ? ` (${n.data.label})` : ""}`)
+              .join(" · ");
+            const edgeSummary = g.edges.map((e) => `${e.source}→${e.target}`).join(", ");
+            console.info(
+              `[aseedo] graph:update nodes=${g.nodes.length} edges=${g.edges.length}${
+                nodeSummary ? ` [${nodeSummary}]` : ""
+              }${edgeSummary ? ` | ${edgeSummary}` : ""}`
+            );
+            console.debug("[aseedo] graph payload", g);
             setClarification(null);
             applyGraph(g);
           }
           break;
         case "agent:status":
+          setAgentStatus(result.value.status);
           console.info(`[aseedo] agent:status ${result.value.status}`);
           break;
         case "error":
@@ -205,16 +229,28 @@ export function WorkspacePage() {
           }
           const cfg = result.value;
           const sidecar = cfg.audioCaptureSidecarAvailable === true;
-          const recommended = cfg.recommendedCaptureMode;
           sidecarAvailableRef.current = sidecar;
           setSidecarAvailable(sidecar);
-          setCaptureMode(captureModeFromConfig(sidecar, recommended));
+          const loopback = cfg.recommendedLoopbackDevice?.trim();
+          const voice = cfg.recommendedSidecarDevice?.trim();
+          const devices = cfg.sidecarCaptureDevices;
+          if (devices && devices.length > 0) {
+            const names = [...devices];
+            setSidecarCaptureDevices(names);
+            setSidecarDevice((prev) => {
+              const pick = resolveSidecarDeviceSelection(prev, names, voice);
+              if (pick && pick !== prev.trim()) {
+                saveSidecarDevice(pick);
+              }
+              return pick || prev;
+            });
+          }
           const te = cfg.transcriptionEngine;
           console.info("[aseedo] config", {
             sessionId: sessionIdRef.current,
             transcriptionEngine: typeof te === "string" ? te : undefined,
             audioCaptureSidecarAvailable: sidecar,
-            recommendedCaptureMode: recommended
+            recommendedLoopbackDevice: loopback
           });
           break;
         }
@@ -239,7 +275,7 @@ export function WorkspacePage() {
           console.info(`[aseedo] mode ${result.value.mode}`);
           break;
         case "cost":
-          console.debug("[aseedo] cost", result.value.cost);
+          setUsage(result.value.cost);
           break;
         case "graph:ambiguous":
           console.info(
@@ -308,7 +344,19 @@ export function WorkspacePage() {
           <p className="live-transcript" aria-live="polite">
             {liveTranscript}
           </p>
+        ) : micOn && isLoopbackDeviceName(sidecarDevice) ? (
+          <p className="live-transcript live-transcript--hint" aria-live="polite">
+            Listening on <strong>{sidecarDevice}</strong> (system audio only). BlackHole does not
+            hear your voice — set Mac <strong>Sound → Output</strong> to BlackHole and play audio,
+            or turn the mic off and pick <strong>MacBook Pro Microphone</strong> for speech.
+          </p>
         ) : null}
+        <UsageMonitor
+          summary={usage}
+          agentStatus={agentStatus}
+          collapsed={usagePanelCollapsed}
+          onToggleCollapsed={() => setUsagePanelCollapsed((c) => !c)}
+        />
         <div className="excalidraw-host">
           <div className="excalidraw-surface">
             <Excalidraw
@@ -332,11 +380,9 @@ export function WorkspacePage() {
           connection={connection}
           audioPanelOpen={audioPanelOpen}
           onTogglePanel={() => setAudioPanelOpen((o) => !o)}
-          captureMode={captureMode}
-          onCaptureModeChange={setCaptureMode}
-          audioDeviceId={audioDeviceId}
-          onAudioDeviceIdChange={setAudioDeviceId}
-          audioInputs={audioInputs}
+          sidecarDevice={sidecarDevice}
+          onSidecarDeviceChange={setSidecarDevice}
+          sidecarCaptureDevices={sidecarCaptureDevices}
           sidecarAvailable={sidecarAvailable}
           onToggleMic={toggleMic}
         />

@@ -96,6 +96,15 @@ var architectureSignals = map[string]struct{}{
 	"payment": {}, "billing": {}, "checkout": {}, "order": {},
 	"transaction": {}, "invoice": {},
 
+	// Product / interview vocabulary (food delivery, actors, requirements)
+	"restaurant": {}, "restaurants": {}, "customer": {}, "customers": {},
+	"driver": {}, "drivers": {}, "search": {}, "searching": {},
+	"menu": {}, "delivery": {}, "food": {}, "actor": {}, "actors": {},
+	"persona": {}, "personas": {}, "requirement": {}, "requirements": {},
+	"functional": {}, "nonfunctional": {}, "consistency": {}, "consistent": {},
+	"matching": {}, "notification": {}, "notifications": {},
+	"interview": {}, "sla": {}, "person": {}, "persons": {},
+
 	// Generic architecture nouns that signal design talk
 	"db": {}, "sql": {}, "nosql": {},
 	"lb": {}, "elb": {}, "alb": {}, "nlb": {},

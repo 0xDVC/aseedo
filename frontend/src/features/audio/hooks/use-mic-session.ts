@@ -1,41 +1,16 @@
 import { useCallback, useRef, useState } from "react";
 import type { RefObject } from "react";
-import { createAudioStreamer, type AudioStreamer } from "../services/audio-stream";
-import {
-  acquireCaptureStream,
-  attachStreamEndHandlers,
-  ackBrowserMicWarning,
-  BROWSER_MIC_WARNING,
-  loadDeviceId,
-  shouldWarnBrowserMic
-} from "../services/audio-input";
-import type { CaptureMode } from "../services/audio-input";
+import { isLoopbackDeviceName, resolveVoiceSidecarDevice } from "../services/audio-input";
 
-export type MicSession =
-  | { readonly kind: "sidecar"; readonly id: string; readonly mode: "sidecar" }
-  | {
-      readonly kind: "browser-capture";
-      readonly id: string;
-      readonly mode: "browser" | "tab";
-      readonly media: MediaStream;
-      readonly streamer: AudioStreamer;
-      readonly audioContext: AudioContext;
-      readonly detachStreamHandlers: () => void;
-    };
+export type MicSession = { readonly kind: "sidecar"; readonly id: string };
 
-export function releaseMicSession(prev: MicSession): void {
-  if (prev.kind === "sidecar") return;
-  prev.detachStreamHandlers();
-  prev.media.getTracks().forEach((t) => t.stop());
-  void prev.streamer.close();
-  void prev.audioContext.close();
-}
+export function releaseMicSession(_prev: MicSession): void {}
 
 export interface UseMicSessionOptions {
   readonly wsRef: RefObject<WebSocket | null>;
   readonly connection: "connecting" | "connected" | "reconnecting";
-  readonly captureMode: CaptureMode;
-  readonly audioDeviceId: string;
+  readonly sidecarDevice: string;
+  readonly sidecarCaptureDevices: readonly string[];
   readonly sidecarAvailableRef: RefObject<boolean>;
 }
 
@@ -46,7 +21,7 @@ export interface UseMicSessionResult {
 }
 
 export function useMicSession(opts: UseMicSessionOptions): UseMicSessionResult {
-  const { wsRef, connection, captureMode, audioDeviceId, sidecarAvailableRef } = opts;
+  const { wsRef, connection, sidecarDevice, sidecarCaptureDevices, sidecarAvailableRef } = opts;
   const micSessionRef = useRef<MicSession | null>(null);
   const [micOn, setMicOn] = useState(false);
 
@@ -72,84 +47,42 @@ export function useMicSession(opts: UseMicSessionOptions): UseMicSessionResult {
       return;
     }
 
-    const run = async (): Promise<void> => {
-      const ws = wsRef.current;
-      if (!ws || ws.readyState !== WebSocket.OPEN || connection !== "connected") {
-        console.warn("[aseedo] WebSocket not ready; start the server for voice.");
-        return;
-      }
-      const mode = captureMode;
-      if (mode === "browser" && shouldWarnBrowserMic()) {
-        const ok = window.confirm(`${BROWSER_MIC_WARNING}\n\nUse browser mic anyway?`);
-        if (!ok) return;
-        ackBrowserMicWarning();
-      }
-      if (mode === "sidecar" && !sidecarAvailableRef.current) {
-        console.warn("[aseedo] sidecar not available — rebuild aseedo from ./cmd/aseedo");
-        return;
-      }
-      const audioSessionId = crypto.randomUUID();
-      const deviceId = audioDeviceId.trim() || loadDeviceId() || "";
-      ws.send(
-        JSON.stringify({
-          type: "audio:start",
-          sessionId: audioSessionId,
-          captureMode: mode,
-          deviceId: deviceId || undefined
-        })
-      );
+    const ws = wsRef.current;
+    if (!ws || ws.readyState !== WebSocket.OPEN || connection !== "connected") {
+      console.warn("[aseedo] WebSocket not ready; start the server for voice.");
+      return;
+    }
+    if (!sidecarAvailableRef.current) {
+      console.warn("[aseedo] sidecar not available — rebuild aseedo from ./cmd/aseedo");
+      return;
+    }
 
-      if (mode === "sidecar") {
-        micSessionRef.current = { kind: "sidecar", id: audioSessionId, mode: "sidecar" };
-        setMicOn(true);
-        console.info("[aseedo] listening (sidecar)", { sessionId: audioSessionId });
+    const audioSessionId = crypto.randomUUID();
+      const named = sidecarDevice.trim();
+      const deviceId =
+        named || resolveVoiceSidecarDevice("", sidecarCaptureDevices) || sidecarCaptureDevices[0] || "";
+      if (!deviceId) {
+        console.warn("[aseedo] no capture device — open audio settings and pick a microphone");
         return;
+      }
+      if (isLoopbackDeviceName(deviceId)) {
+        console.warn(
+          "[aseedo] loopback device — STT only works if system audio is routed to BlackHole; use MacBook mic for your voice"
+        );
       }
 
-      const capture = await acquireCaptureStream(mode, deviceId || null);
-      if (!capture.ok) {
-        console.warn("[aseedo] audio capture:", capture.error);
-        return;
-      }
-      const media = capture.value;
-      if (media === null) {
-        console.warn("[aseedo] audio capture: expected MediaStream for", mode);
-        return;
-      }
-
-      const audioContext = new AudioContext();
-      const streamer = await createAudioStreamer(audioContext, media, (audioBase64) => {
-        const w = wsRef.current;
-        if (w?.readyState === WebSocket.OPEN) {
-          w.send(JSON.stringify({ type: "audio", sessionId: audioSessionId, audio: audioBase64 }));
-        }
-      });
-      const detachStreamHandlers = attachStreamEndHandlers(media, () => {
-        const active = micSessionRef.current;
-        if (!active || active.id !== audioSessionId || active.kind !== "browser-capture") return;
-        console.info("[aseedo] capture ended (user revoked share)");
-        micSessionRef.current = null;
-        setMicOn(false);
-        releaseMicSession(active);
-        const w = wsRef.current;
-        if (w?.readyState === WebSocket.OPEN) {
-          w.send(JSON.stringify({ type: "stop", sessionId: audioSessionId }));
-        }
-      });
-      micSessionRef.current = {
-        kind: "browser-capture",
-        id: audioSessionId,
-        mode,
-        media,
-        streamer,
-        audioContext,
-        detachStreamHandlers
-      };
-      setMicOn(true);
-      console.info("[aseedo] listening", { sessionId: audioSessionId, captureMode: mode });
-    };
-    void run();
-  }, [micOn, connection, captureMode, audioDeviceId, sidecarAvailableRef, wsRef]);
+    ws.send(
+      JSON.stringify({
+        type: "audio:start",
+        sessionId: audioSessionId,
+        captureMode: "sidecar",
+        deviceId: deviceId || undefined
+      })
+    );
+    micSessionRef.current = { kind: "sidecar", id: audioSessionId };
+    setMicOn(true);
+    console.info("[aseedo] listening (sidecar)", { sessionId: audioSessionId, device: deviceId || undefined });
+  }, [micOn, connection, sidecarDevice, sidecarCaptureDevices, sidecarAvailableRef, wsRef]);
 
   return { micOn, toggleMic, clearMicLocal };
 }

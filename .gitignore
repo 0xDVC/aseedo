@@ -6,6 +6,9 @@
 docs/
 mocks/
 
+# macOS HAL audio driver (work in progress — not shipped)
+native/macos/aseedo-audio/
+
 # Built binaries at repo root (go build -o aseedo ./cmd/aseedo)
 /aseedo
 /aseedo-audio

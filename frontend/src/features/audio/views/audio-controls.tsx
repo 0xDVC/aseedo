@@ -1,9 +1,8 @@
-import type { CaptureMode } from "../services/audio-input";
 import {
-  loadCaptureMode,
-  resolveDefaultMode,
-  saveCaptureMode,
-  saveDeviceId
+  isLoopbackDeviceName,
+  partitionSidecarDevices,
+  resolveVoiceSidecarDevice,
+  saveSidecarDevice
 } from "../services/audio-input";
 
 export interface AudioControlsProps {
@@ -11,11 +10,9 @@ export interface AudioControlsProps {
   readonly connection: "connecting" | "connected" | "reconnecting";
   readonly audioPanelOpen: boolean;
   readonly onTogglePanel: () => void;
-  readonly captureMode: CaptureMode;
-  readonly onCaptureModeChange: (mode: CaptureMode) => void;
-  readonly audioDeviceId: string;
-  readonly onAudioDeviceIdChange: (id: string) => void;
-  readonly audioInputs: MediaDeviceInfo[];
+  readonly sidecarDevice: string;
+  readonly onSidecarDeviceChange: (name: string) => void;
+  readonly sidecarCaptureDevices: readonly string[];
   readonly sidecarAvailable: boolean;
   readonly onToggleMic: () => void;
 }
@@ -25,59 +22,87 @@ export function AudioControls({
   connection,
   audioPanelOpen,
   onTogglePanel,
-  captureMode,
-  onCaptureModeChange,
-  audioDeviceId,
-  onAudioDeviceIdChange,
-  audioInputs,
+  sidecarDevice,
+  onSidecarDeviceChange,
+  sidecarCaptureDevices,
   sidecarAvailable,
   onToggleMic
 }: AudioControlsProps) {
+  const { voice, loopback } = partitionSidecarDevices(sidecarCaptureDevices);
+  const onLoopback = isLoopbackDeviceName(sidecarDevice);
+  const defaultVoice = resolveVoiceSidecarDevice("", sidecarCaptureDevices);
+
+  const selectDevice = (name: string): void => {
+    onSidecarDeviceChange(name);
+    saveSidecarDevice(name);
+  };
+
   return (
     <>
       {!micOn && audioPanelOpen ? (
         <div className="audio-panel" role="region" aria-label="Audio input">
-          <p className="audio-panel-title">Audio input</p>
+          <p className="audio-panel-title">Microphone (sidecar)</p>
           <label className="audio-panel-field">
-            <span>Source</span>
-            <select
-              value={captureMode}
-              onChange={(e) => {
-                const m = e.target.value as CaptureMode;
-                onCaptureModeChange(m);
-                saveCaptureMode(m);
-              }}
-            >
-              <option value="tab">Tab audio (safe on calls)</option>
-              <option value="sidecar" disabled={!sidecarAvailable}>
-                Sidecar (server mic){sidecarAvailable ? "" : " — unavailable"}
-              </option>
-              <option value="browser">Browser microphone</option>
-            </select>
-          </label>
-          {captureMode === "browser" ? (
-            <label className="audio-panel-field">
-              <span>Device</span>
+            <span>Input device</span>
+            {sidecarCaptureDevices.length > 0 ? (
               <select
-                value={audioDeviceId}
-                onChange={(e) => {
-                  onAudioDeviceIdChange(e.target.value);
-                  saveDeviceId(e.target.value);
-                }}
+                value={sidecarDevice}
+                disabled={!sidecarAvailable}
+                onChange={(e) => selectDevice(e.target.value)}
               >
-                <option value="">System default</option>
-                {audioInputs.map((d) => (
-                  <option key={d.deviceId} value={d.deviceId}>
-                    {d.label || `Microphone ${d.deviceId.slice(0, 8)}`}
-                  </option>
-                ))}
+                {voice.length > 0 ? (
+                  <optgroup label="Your voice">
+                    {voice.map((name) => (
+                      <option key={name} value={name}>
+                        {name}
+                      </option>
+                    ))}
+                  </optgroup>
+                ) : null}
+                {loopback.length > 0 ? (
+                  <optgroup label="System audio (advanced)">
+                    {loopback.map((name) => (
+                      <option key={name} value={name}>
+                        {name}
+                      </option>
+                    ))}
+                  </optgroup>
+                ) : null}
               </select>
-            </label>
-          ) : null}
-          <p className="audio-panel-hint">
-            During Zoom/Teams/Meet use <strong>Tab</strong> or <strong>Sidecar</strong> so this tab does not grab
-            the call mic. See docs/AUDIO_COEXISTENCE.md.
-          </p>
+            ) : (
+              <input
+                value={sidecarDevice}
+                disabled={!sidecarAvailable}
+                onChange={(e) => selectDevice(e.target.value)}
+                placeholder="MacBook Pro Microphone"
+              />
+            )}
+          </label>
+          {!sidecarAvailable ? (
+            <p className="audio-panel-hint audio-panel-hint--warn">
+              Sidecar unavailable — rebuild with <code>go build -o aseedo ./cmd/aseedo</code>
+            </p>
+          ) : onLoopback ? (
+            <p className="audio-panel-hint audio-panel-hint--warn">
+              <strong>{sidecarDevice}</strong> captures what your Mac plays, not your voice. You
+              will see no transcript while speaking unless <strong>Sound → Output</strong> is set to
+              BlackHole and something is playing.
+              {defaultVoice ? (
+                <>
+                  {" "}
+                  <button
+                    type="button"
+                    className="audio-panel-link"
+                    onClick={() => selectDevice(defaultVoice)}
+                  >
+                    Use {defaultVoice}
+                  </button>
+                </>
+              ) : null}
+            </p>
+          ) : (
+            <p className="audio-panel-hint">Speak normally; sidecar captures this device for STT.</p>
+          )}
         </div>
       ) : null}
       <button
@@ -100,20 +125,10 @@ export function AudioControls({
           connection !== "connected"
             ? "Connect server first"
             : micOn
-              ? `Listening (${captureMode})`
-              : `Listen (${captureMode})`
+              ? "Listening (sidecar)"
+              : "Listen (sidecar)"
         }
       />
     </>
   );
-}
-
-export function captureModeFromConfig(
-  sidecarAvailable: boolean,
-  recommended: string | undefined
-): CaptureMode {
-  const saved = loadCaptureMode();
-  if (saved === "sidecar" && !sidecarAvailable) return "tab";
-  if (saved) return saved;
-  return resolveDefaultMode(sidecarAvailable, recommended);
 }

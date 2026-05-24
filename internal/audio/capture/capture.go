@@ -9,27 +9,17 @@ import (
 	"log"
 	"os"
 	"os/exec"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"aseedo/internal/envconfig"
 )
 
-const (
-	pcmSampleRate       = 24000
-	defaultReadyTimeout = 2 * time.Minute
-)
+const pcmSampleRate = 24000
 
 func readyTimeout() time.Duration {
-	v := strings.TrimSpace(os.Getenv("ASEEDO_AUDIO_READY_TIMEOUT_SEC"))
-	if v == "" {
-		return defaultReadyTimeout
-	}
-	sec, err := strconv.Atoi(v)
-	if err != nil || sec <= 0 {
-		return defaultReadyTimeout
-	}
-	return time.Duration(sec) * time.Second
+	return envconfig.AudioReadyTimeout()
 }
 
 // Callbacks receives sidecar stdout events.

@@ -3,10 +3,18 @@ package cost
 
 import "sync"
 
+// PipelineStats counts STT commits, trivial-filter drops, and agent invocations for the session.
+type PipelineStats struct {
+	STTCommits     int `json:"sttCommits"`
+	SkippedTrivial int `json:"skippedTrivial"`
+	AgentTurns     int `json:"agentTurns"`
+}
+
 // Summary is the WebSocket cost payload.
 type Summary struct {
-	Agent         Entry `json:"agent"`
-	Transcription Entry `json:"transcription"`
+	Agent         Entry         `json:"agent"`
+	Transcription Entry         `json:"transcription"`
+	Pipeline      PipelineStats `json:"pipeline"`
 }
 
 // Entry describes one metered subsystem.
@@ -39,11 +47,38 @@ type Tracker struct {
 	xcrProvider string
 	xcrModel    string
 	xcrSec      float64
+
+	sttCommits     int
+	skippedTrivial int
+	agentTurns     int
 }
 
 // New returns a zeroed cost tracker.
 func New() *Tracker {
 	return &Tracker{}
+}
+
+// RecordSTTCommit increments committed transcript count; skippedTrivial when the noise filter dropped it.
+func (t *Tracker) RecordSTTCommit(skippedTrivial bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.sttCommits++
+	if skippedTrivial {
+		t.skippedTrivial++
+	}
+}
+
+// RecordAgentTurn increments agent invocation count and pins provider/model for the usage panel.
+func (t *Tracker) RecordAgentTurn(provider, model string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.agentTurns++
+	if provider != "" {
+		t.agentProvider = provider
+	}
+	if model != "" {
+		t.agentModel = model
+	}
 }
 
 // AddAgentUsage adds token counts from one LLM completion (accumulates across turns).
@@ -88,6 +123,9 @@ func (t *Tracker) Reset() {
 	t.xcrProvider = ""
 	t.xcrModel = ""
 	t.xcrSec = 0
+	t.sttCommits = 0
+	t.skippedTrivial = 0
+	t.agentTurns = 0
 }
 
 // Summary returns the current cost payload.
@@ -110,6 +148,11 @@ func (t *Tracker) Summary() Summary {
 			Cost:     0,
 			Priced:   false,
 			Reason:   transcriptionReason(t.xcrProvider),
+		},
+		Pipeline: PipelineStats{
+			STTCommits:     t.sttCommits,
+			SkippedTrivial: t.skippedTrivial,
+			AgentTurns:     t.agentTurns,
 		},
 	}
 }

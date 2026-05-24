@@ -85,7 +85,7 @@ export function installAseedoDevTools(getGraph: () => DomainGraph | null): Aseed
 
   (globalThis as unknown as { __aseedo: AseedoDevTools }).__aseedo = tools;
   console.info(
-    "[aseedo] dev: __aseedo.diagnose() | setLayoutPrefs({ direction: 'LR'|'TB', strategy: 'hierarchical'|'cyclic'|'role-rank' })"
+    "[aseedo] __aseedo.print() — graph tables | diagnose() | copyGraph() | setLayoutPrefs({ direction, strategy })"
   );
   return tools;
 }

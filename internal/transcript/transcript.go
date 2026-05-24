@@ -9,6 +9,8 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"aseedo/internal/envconfig"
 )
 
 const (
@@ -19,11 +21,20 @@ const (
 	// maxCoalescedBatchRunes caps how much queued text we merge into one handler call
 	// (fewer round-trips to slow backends like reasoning LLMs when STT commits many short phrases).
 	maxCoalescedBatchRunes = 8000
+)
 
-	// debounceDelay is how long the worker pauses after the first queued utterance
-	// before dispatching. This lets rapid-fire STT commits (e.g. "Let's try coordinate."
-	// followed 200ms later by "and the payment db") merge into one LLM call.
-	debounceDelay = 750 * time.Millisecond
+// FeedResult reports what happened to a Feed call.
+type FeedResult int
+
+const (
+	// FeedRejected means valid(sessionID) was false or ctx was canceled.
+	FeedRejected FeedResult = iota
+	// FeedPartial means a non-final chunk was buffered.
+	FeedPartial
+	// FeedSkippedTrivial means a final chunk was dropped by the trivial filter.
+	FeedSkippedTrivial
+	// FeedQueued means a final chunk was queued for the agent (after debounce).
+	FeedQueued
 )
 
 // Chunk is one client "transcript" WebSocket message.
@@ -109,19 +120,19 @@ func (q *TurnQueue) Close() {
 }
 
 // Feed accepts a chunk if valid(sessionID) returns true under the queue lock.
-// If ctx is done, Feed returns false immediately; valid is not called.
+// If ctx is done, Feed returns FeedRejected immediately; valid is not called.
 // valid must be fast and must not call Feed or acquire this queue's mutex elsewhere.
 // The handler should still verify session generation if it can race with session.End.
-func (q *TurnQueue) Feed(ctx context.Context, valid func(sessionID int64) bool, c Chunk) bool {
+func (q *TurnQueue) Feed(ctx context.Context, valid func(sessionID int64) bool, c Chunk) FeedResult {
 	if ctx != nil && ctx.Err() != nil {
-		return false
+		return FeedRejected
 	}
 
 	q.mu.Lock()
 	defer q.mu.Unlock()
 
 	if !valid(c.SessionID) {
-		return false
+		return FeedRejected
 	}
 
 	if c.SessionID != q.sessID && q.partial.Len() > 0 {
@@ -132,11 +143,10 @@ func (q *TurnQueue) Feed(ctx context.Context, valid func(sessionID int64) bool, 
 	q.writePartialLocked(c)
 
 	if !c.Final {
-		return true
+		return FeedPartial
 	}
 
-	q.flushFinalLocked(c.SessionID)
-	return true
+	return q.flushFinalLocked(c.SessionID)
 }
 
 // writePartialLocked appends c.Text to the partial buffer. If that would exceed maxPartialBytes,
@@ -162,16 +172,17 @@ func (q *TurnQueue) writePartialLocked(c Chunk) {
 }
 
 // flushFinalLocked turns the partial buffer into at most one queued utterance.
-func (q *TurnQueue) flushFinalLocked(sessionID int64) {
+func (q *TurnQueue) flushFinalLocked(sessionID int64) FeedResult {
 	utterance := strings.TrimSpace(q.partial.String())
 	q.partial.Reset()
 
 	if q.isTrivial(utterance) {
-		return
+		return FeedSkippedTrivial
 	}
 
 	q.queue = append(q.queue, Utterance{Text: utterance, SessionID: sessionID})
 	q.cv.Signal()
+	return FeedQueued
 }
 
 func (q *TurnQueue) isTrivial(s string) bool {
@@ -211,15 +222,18 @@ func (q *TurnQueue) dequeueLocked(runCtx context.Context) (u Utterance, h Handle
 	}
 	u = q.queue[0]
 	q.queue = q.queue[1:]
-
-	// Debounce: release the lock briefly so more finals can accumulate from
-	// the STT commit path before we start the expensive LLM round-trip.
+	backlog := len(q.queue) > 0
 	q.mu.Unlock()
-	select {
-	case <-time.After(debounceDelay):
-	case <-runCtx.Done():
-		return Utterance{}, nil, nil, false
+
+	// Lone commits wait briefly so a follow-up STT line can merge; backlog dispatches immediately.
+	if d := envconfig.TranscriptDebounce(); d > 0 && !backlog {
+		select {
+		case <-time.After(d):
+		case <-runCtx.Done():
+			return Utterance{}, nil, nil, false
+		}
 	}
+
 	q.mu.Lock()
 
 	// Merge any further queued items for the same session so bursty STT commits don't

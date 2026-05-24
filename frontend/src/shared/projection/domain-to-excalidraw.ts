@@ -19,6 +19,7 @@ import {
   type LayoutPreferences
 } from "../layout/graph-layout";
 import type { DomainEdge, DomainGraph, DomainNode, DomainNodeData, DomainEdgeData } from "../domain/domain-graph";
+import { EXCALIDRAW_HAND_FONT } from "./excalidraw-fonts";
 
 export type {
   DomainEdge,
@@ -47,6 +48,11 @@ interface NodeVisualStyle {
   readonly shape: "rectangle" | "ellipse";
 }
 
+interface EdgeVisualStyle {
+  readonly stroke: string;
+  readonly width: number;
+}
+
 const NODE_STYLES: Record<string, NodeVisualStyle> = {
   database: { stroke: "#2f6b58", background: "#e8f7f0", shape: "rectangle" },
   external: { stroke: "#946c08", background: "#fff4d6", shape: "ellipse" },
@@ -68,9 +74,29 @@ const DEFAULT_NODE_STYLE: NodeVisualStyle = {
   shape: "rectangle"
 };
 
+const EDGE_STYLES: Record<string, EdgeVisualStyle> = {
+  calls: { stroke: "#2563eb", width: 2 },
+  routes: { stroke: "#2563eb", width: 2 },
+  reads: { stroke: "#475569", width: 2 },
+  writes: { stroke: "#475569", width: 2 },
+  stores: { stroke: "#475569", width: 2 },
+  publishes: { stroke: "#ea580c", width: 2 },
+  consumes: { stroke: "#ea580c", width: 2 },
+  depends_on: { stroke: "#334155", width: 2 },
+  protects: { stroke: "#16a34a", width: 2 },
+  rejects: { stroke: "#dc2626", width: 2 }
+};
+
+const DEFAULT_EDGE_STYLE: EdgeVisualStyle = { stroke: "#64748b", width: 2 };
+
 function styleFor(nodeType: string): NodeVisualStyle {
   const fromMap = NODE_STYLES[nodeType];
   return fromMap ?? DEFAULT_NODE_STYLE;
+}
+
+function edgeStyleFor(edgeType: string | undefined): EdgeVisualStyle {
+  if (!edgeType) return DEFAULT_EDGE_STYLE;
+  return EDGE_STYLES[edgeType] ?? DEFAULT_EDGE_STYLE;
 }
 
 function sizeForNode(n: DomainNode): { w: number; h: number } {
@@ -396,11 +422,13 @@ function skeletonForGraph(
         height: h,
         strokeColor: stroke,
         backgroundColor: background,
+        fillStyle: "hachure",
         strokeStyle: "dashed",
         strokeWidth: 2,
         roughness: 1,
         customData: containerCustomData,
-        groupIds: [groupId]
+        groupIds: [groupId],
+        locked: false
       });
 
       // Draw container header text label at the top (without bracketed type prefix)
@@ -411,11 +439,13 @@ function skeletonForGraph(
         y: pos.y + 12,
         width: w - 32,
         height: 20,
-        text: label.toUpperCase(),
-        fontSize: 11,
+        text: label,
+        fontSize: 13,
+        fontFamily: EXCALIDRAW_HAND_FONT,
         strokeColor: stroke,
         customData: containerCustomData,
-        groupIds: [groupId]
+        groupIds: [groupId],
+        locked: false
       });
       continue;
     }
@@ -444,7 +474,7 @@ function skeletonForGraph(
         }
       },
       groupIds: [`${n.id}__group`],
-      label: { text: label, fontSize: 12 }
+      label: { text: label, fontSize: 12, fontFamily: EXCALIDRAW_HAND_FONT }
     };
     if (shape === "ellipse") {
       skeleton.push({ type: "ellipse", ...base });
@@ -470,6 +500,7 @@ function skeletonForGraph(
       layer,
       layoutResult
     );
+    const edgeStyle = edgeStyleFor(e.data?.edgeType);
     skeleton.push({
       type: "arrow",
       id: `edge:${e.id}`,
@@ -479,15 +510,16 @@ function skeletonForGraph(
       height,
       start: { id: e.source },
       end: { id: e.target },
-      strokeColor: "#64748b",
-      strokeWidth: 2,
-      locked: true,
+      strokeColor: edgeStyle.stroke,
+      strokeWidth: edgeStyle.width,
+      locked: false,
       customData: { aseedo: { kind: "domain-edge" as const } },
       ...(e.label != null
         ? {
             label: {
               text: e.label,
-              fontSize: 11
+              fontSize: 11,
+              fontFamily: EXCALIDRAW_HAND_FONT
             }
           }
         : {})

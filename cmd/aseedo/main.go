@@ -7,11 +7,12 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 	"time"
 
+	"aseedo/internal/audio/capture"
 	"aseedo/internal/audio/capturecmd"
+	"aseedo/internal/envconfig"
 	"aseedo/internal/server"
 	"aseedo/internal/settings"
 )
@@ -20,6 +21,13 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "audio-capture" {
 		if err := capturecmd.Run(); err != nil {
 			fmt.Fprintf(os.Stderr, "audio-capture: %v\n", err)
+			os.Exit(1)
+		}
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "audio-setup" {
+		if err := capture.RunSetup(); err != nil {
+			fmt.Fprintf(os.Stderr, "audio-setup: %v\n", err)
 			os.Exit(1)
 		}
 		return
@@ -34,18 +42,18 @@ func runServer() {
 	}
 
 	srv, err := server.New(server.Options{
-		Addr:     server.AddrFromEnv(os.Environ()),
+		Addr:     envconfig.Addr(),
 		Settings: store,
 	})
 	if err != nil {
 		log.Fatal(err)
 	}
 
-	if !server.FastListen() {
+	if !envconfig.FastListen() {
 		if err := srv.PrepareTranscription(); err != nil {
 			log.Fatalf("transcription: %v", err)
 		}
-	} else if v := strings.TrimSpace(os.Getenv("ASEEDO_FAST_LISTEN")); v != "" {
+	} else if v := envconfig.String("ASEEDO_FAST_LISTEN"); v != "" {
 		log.Printf("aseedo: ASEEDO_FAST_LISTEN=%s (HTTP listens before STT may be ready)", v)
 	}
 

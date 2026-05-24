@@ -3,13 +3,14 @@ package capture
 import (
 	"errors"
 	"os"
-	"strings"
+
+	"aseedo/internal/envconfig"
 )
 
 // ResolveSpawn returns the executable and args to run the embedded audio-capture sidecar.
 // Default: same binary as the server (`aseedo audio-capture`). Override with ASEEDO_AUDIO_BIN.
 func ResolveSpawn() (exe string, args []string, err error) {
-	if v := strings.TrimSpace(os.Getenv("ASEEDO_AUDIO_BIN")); v != "" {
+	if v := envconfig.AudioBin(); v != "" {
 		return v, []string{"audio-capture"}, nil
 	}
 	exe, err = os.Executable()

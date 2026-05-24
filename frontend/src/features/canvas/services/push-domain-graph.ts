@@ -8,9 +8,17 @@ import { domainGraphToExcalidrawElements } from "../../../shared/projection/doma
 import {
   collectDomainLayoutOverrides,
   collectDomainSceneClusterIds,
+  isAseedoManaged,
   isUserOwnedSceneElement
 } from "../utils/domain-scene";
 import { loadUserSketchSeed } from "./user-sketch-persist";
+
+/** Keep the viewport framed on domain nodes (glyphs + labels + edges). */
+function frameDomainGraphOnCanvas(api: ExcalidrawImperativeAPI, animate: boolean): void {
+  const targets = api.getSceneElements().filter((el) => !el.isDeleted && isAseedoManaged(el));
+  if (targets.length === 0) return;
+  api.scrollToContent(targets, { fitToContent: true, animate });
+}
 
 export interface PushDomainGraphOpts {
   readonly lastGraphNodeCountRef: MutableRefObject<number>;
@@ -67,6 +75,10 @@ export function pushDomainGraph(
     }
 
     opts.lastGraphNodeCountRef.current = graph.nodes.length;
+
+    requestAnimationFrame(() => {
+      frameDomainGraphOnCanvas(api, restructured);
+    });
   } catch (err) {
     console.error("[aseedo] Excalidraw: failed to apply domain graph:", err);
   } finally {

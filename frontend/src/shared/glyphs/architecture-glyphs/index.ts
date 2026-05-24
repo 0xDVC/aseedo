@@ -1,4 +1,5 @@
 import type { ExcalidrawElementSkeleton } from "@excalidraw/excalidraw/data/transform";
+import { EXCALIDRAW_HAND_FONT } from "../../projection/excalidraw-fonts";
 import manifest from "./manifest.json";
 import prepared from "./glyphs.prepared.json";
 
@@ -220,11 +221,15 @@ export function glyphFootprint(
   };
 }
 
-const managedNodeMeta = (domainId: string, glyphId: GlyphId): { customData: AseedoNodeCustomData; groupIds: string[] } => ({
+const managedNodeMeta = (
+  domainId: string,
+  glyphId: GlyphId
+): { customData: AseedoNodeCustomData; groupIds: string[]; locked: boolean } => ({
   customData: {
     aseedo: { kind: "domain-node", domainId, glyphId }
   },
-  groupIds: [`${domainId}__group`]
+  groupIds: [`${domainId}__group`],
+  locked: false
 });
 
 /** Clone prepared glyph elements into Excalidraw skeletons at (x, y). */
@@ -250,6 +255,7 @@ export function glyphSkeletonsForNode(
 
   g.elements.forEach((raw, i) => {
     const el = structuredClone(raw) as Record<string, unknown>;
+    el.locked = false;
     const id = i === 0 ? domainId : `${domainId}__g${i}`;
     const ex = (el.x as number | undefined) ?? 0;
     const ey = (el.y as number | undefined) ?? 0;
@@ -262,18 +268,20 @@ export function glyphSkeletonsForNode(
     } as unknown as ExcalidrawElementSkeleton);
   });
 
+  const labelX = x + (footprintW - labelLayout.width) / 2;
   skeletons.push({
     type: "text",
     id: `${domainId}__label`,
-    x,
+    x: labelX,
     y: y + g.height + LABEL_GAP,
     width: labelLayout.width,
     height: labelLayout.height,
     text: labelLayout.text,
     fontSize: LABEL_FONT_SIZE,
     lineHeight: LABEL_LINE_HEIGHT,
+    fontFamily: EXCALIDRAW_HAND_FONT,
     textAlign: "center",
-    verticalAlign: "middle",
+    verticalAlign: "top",
     autoResize: false,
     ...meta
   } as unknown as ExcalidrawElementSkeleton);
@@ -306,7 +314,7 @@ function genericBoxSkeleton(
       strokeColor: "#94a3b8",
       backgroundColor: "#f1f5f9",
       strokeStyle: "dashed",
-      label: { text: titleText, fontSize: 12 },
+      label: { text: titleText, fontSize: 12, fontFamily: EXCALIDRAW_HAND_FONT },
       ...meta
     } as ExcalidrawElementSkeleton
   ];

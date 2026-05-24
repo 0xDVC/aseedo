@@ -4,17 +4,21 @@ import (
 	"bufio"
 	"context"
 	"encoding/base64"
+	"errors"
 	"io"
-	"os"
 	"os/exec"
 	"strings"
 	"sync"
+
+	"aseedo/internal/envconfig"
 )
 
 const chunkBytes = 4800 // 100 ms @ 24 kHz mono s16le
 
+var errNoCaptureDevice = errors.New("audio-capture: no loopback device found; install BlackHole (aseedo audio-setup) or set ASEEDO_AUDIO_VIRTUAL_DEVICE / sidecar device explicitly")
+
 func resolveFFmpeg() (string, error) {
-	if v := strings.TrimSpace(os.Getenv("ASEEDO_FFMPEG_BIN")); v != "" {
+	if v := envconfig.FFmpegBin(); v != "" {
 		return v, nil
 	}
 	return exec.LookPath("ffmpeg")
@@ -28,6 +32,10 @@ type ffmpegCapture struct {
 
 func startFFmpegCapture(ctx context.Context, device string, onChunk func(b64 string), onErr func(msg string)) (*ffmpegCapture, error) {
 	ffmpeg, err := resolveFFmpeg()
+	if err != nil {
+		return nil, err
+	}
+	device, err = resolveCaptureDevice(device)
 	if err != nil {
 		return nil, err
 	}
@@ -73,6 +81,20 @@ func startFFmpegCapture(ctx context.Context, device string, onChunk func(b64 str
 	go drainStderr(stderr, onErr)
 
 	return fc, nil
+}
+
+func resolveCaptureDevice(device string) (string, error) {
+	d := strings.TrimSpace(device)
+	if d != "" {
+		return d, nil
+	}
+	if d = strings.TrimSpace(defaultSidecarDevice()); d != "" {
+		return d, nil
+	}
+	if d = strings.TrimSpace(envconfig.AudioVirtualDevice()); d != "" {
+		return d, nil
+	}
+	return "", errNoCaptureDevice
 }
 
 func (f *ffmpegCapture) stop() {

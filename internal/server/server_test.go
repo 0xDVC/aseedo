@@ -17,25 +17,6 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-func TestAddrFromEnv(t *testing.T) {
-	tests := []struct {
-		name string
-		env  []string
-		want string
-	}{
-		{name: "default", want: "127.0.0.1:3210"},
-		{name: "arch alias", env: []string{"ARCH_PORT=4000"}, want: "127.0.0.1:4000"},
-		{name: "aseedo wins", env: []string{"ARCH_PORT=4000", "ASEEDO_PORT=5000"}, want: "127.0.0.1:5000"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := AddrFromEnv(tt.env); got != tt.want {
-				t.Fatalf("got %q want %q", got, tt.want)
-			}
-		})
-	}
-}
-
 func TestWebSocketSnapshotOrder(t *testing.T) {
 	srv := newTestServer(t)
 	ts := httptest.NewServer(srv.Handler())

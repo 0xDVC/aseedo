@@ -12,13 +12,15 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"aseedo/internal/envconfig"
 )
 
 // Run is the JSONL audio-capture sidecar (stdin/stdout). Invoked as: aseedo audio-capture
 func Run() error {
 	emit(map[string]interface{}{
 		"type":          "ready",
-		"virtualDevice": strings.TrimSpace(os.Getenv("ASEEDO_AUDIO_VIRTUAL_DEVICE")),
+		"virtualDevice": envconfig.AudioVirtualDevice(),
 		"passthrough":   false,
 		"platform":      platformName(),
 		"note":          captureBackendNote(),
@@ -83,7 +85,7 @@ func Run() error {
 				emitErr(fmt.Sprintf("unsupported sampleRate %d (want %d)", msg.SampleRate, sampleRate))
 				continue
 			}
-			if strings.TrimSpace(os.Getenv("ASEEDO_AUDIO_TEST_TONE")) == "1" {
+			if envconfig.AudioTestTone() {
 				toneStop = make(chan struct{})
 				go emitTestTone(toneStop)
 				continue

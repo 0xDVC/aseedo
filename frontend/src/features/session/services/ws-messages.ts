@@ -1,3 +1,5 @@
+import type { CostSummary } from "../../../shared/cost/types";
+import { parseCostSummary } from "../../../shared/cost/parse-cost-summary";
 import type { DomainGraph } from "../../../shared/domain/domain-graph";
 import type { ClarificationCandidate } from "../../clarification/types";
 
@@ -11,7 +13,7 @@ export type WsMessage =
   | { readonly type: "mode"; readonly mode: string }
   | { readonly type: "agent:status"; readonly status: string }
   | { readonly type: "settings"; readonly settings: unknown }
-  | { readonly type: "cost"; readonly cost: unknown }
+  | { readonly type: "cost"; readonly cost: CostSummary }
   | {
       readonly type: "config";
       readonly wsPath: string | undefined;
@@ -19,6 +21,9 @@ export type WsMessage =
       readonly transcriptionEngine: string | undefined;
       readonly audioCaptureSidecarAvailable: boolean | undefined;
       readonly recommendedCaptureMode: string | undefined;
+      readonly recommendedLoopbackDevice: string | undefined;
+      readonly recommendedSidecarDevice: string | undefined;
+      readonly sidecarCaptureDevices: readonly string[] | undefined;
     }
   | { readonly type: "error"; readonly message: string }
   | { readonly type: "transcript:partial"; readonly text: string | undefined }
@@ -70,7 +75,18 @@ export function parseWsMessage(input: unknown): ParseResult<WsMessage> {
           recommendedCaptureMode:
             typeof parsed.value.recommendedCaptureMode === "string"
               ? parsed.value.recommendedCaptureMode
-              : undefined
+              : undefined,
+          recommendedLoopbackDevice:
+            typeof parsed.value.recommendedLoopbackDevice === "string"
+              ? parsed.value.recommendedLoopbackDevice
+              : undefined,
+          recommendedSidecarDevice:
+            typeof parsed.value.recommendedSidecarDevice === "string"
+              ? parsed.value.recommendedSidecarDevice
+              : undefined,
+          sidecarCaptureDevices: Array.isArray(parsed.value.sidecarCaptureDevices)
+            ? parsed.value.sidecarCaptureDevices.filter((d): d is string => typeof d === "string")
+            : undefined
         }
       };
     case "transcript:partial":
@@ -96,7 +112,7 @@ export function parseWsMessage(input: unknown): ParseResult<WsMessage> {
         ? { ok: true, value: { type: "mode", mode: parsed.value.mode } }
         : { ok: false };
     case "cost":
-      return { ok: true, value: { type: "cost", cost: parsed.value.cost } };
+      return { ok: true, value: { type: "cost", cost: parseCostSummary(parsed.value.cost) } };
     case "graph:ambiguous": {
       if (typeof parsed.value.ref !== "string" || typeof parsed.value.correlationId !== "string") {
         return { ok: false };

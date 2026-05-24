@@ -120,6 +120,16 @@ func (s *Session) AddAgentUsage(provider, model string, delta cost.Tokens) {
 	s.cost.AddAgentUsage(provider, model, delta)
 }
 
+// RecordSTTCommit records one committed STT line (skippedTrivial when filtered as noise).
+func (s *Session) RecordSTTCommit(skippedTrivial bool) {
+	s.cost.RecordSTTCommit(skippedTrivial)
+}
+
+// RecordAgentTurn records one agent invocation (before or after token counts arrive).
+func (s *Session) RecordAgentTurn(provider, model string) {
+	s.cost.RecordAgentTurn(provider, model)
+}
+
 // DomainGraph returns a clone of the current authoritative graph (for LLM context).
 func (s *Session) DomainGraph() graph.Graph {
 	s.mu.Lock()

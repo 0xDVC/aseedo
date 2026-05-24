@@ -1,146 +1,83 @@
-/** Track C — capture mode preferences and MediaStream acquisition. */
+/** Sidecar capture device preferences (ffmpeg/avfoundation device names). */
 
-import type { Result } from "../../../shared/types/result";
+const SIDECAR_DEVICE_KEY = "aseedo.audio.sidecarDevice";
 
-export type CaptureMode = "sidecar" | "browser" | "tab";
-
-const MODE_KEY = "aseedo.audio.captureMode";
-const DEVICE_KEY = "aseedo.audio.deviceId";
-const BROWSER_WARN_KEY = "aseedo.audio.browserWarnOk";
-
-const NO_TAB_AUDIO = "No tab audio — pick a tab/window and enable “Share tab audio”.";
-
-export function loadCaptureMode(): CaptureMode | null {
+/** ffmpeg/avfoundation device name (e.g. BlackHole 2ch, MacBook Pro Microphone). */
+export function loadSidecarDevice(): string | null {
   try {
-    const v = localStorage.getItem(MODE_KEY);
-    if (v === "sidecar" || v === "browser" || v === "tab") return v;
-  } catch {
-    /* ignore */
-  }
-  return null;
-}
-
-export function saveCaptureMode(mode: CaptureMode): void {
-  try {
-    localStorage.setItem(MODE_KEY, mode);
-  } catch {
-    /* ignore */
-  }
-}
-
-export function loadDeviceId(): string | null {
-  try {
-    return localStorage.getItem(DEVICE_KEY);
+    return localStorage.getItem(SIDECAR_DEVICE_KEY);
   } catch {
     return null;
   }
 }
 
-export function saveDeviceId(deviceId: string): void {
+export function saveSidecarDevice(device: string): void {
   try {
-    localStorage.setItem(DEVICE_KEY, deviceId);
+    localStorage.setItem(SIDECAR_DEVICE_KEY, device);
   } catch {
     /* ignore */
   }
 }
 
-export function resolveDefaultMode(
-  sidecarAvailable: boolean,
-  recommended: string | undefined
-): CaptureMode {
-  const saved = loadCaptureMode();
-  if (saved) {
-    if (saved === "sidecar" && !sidecarAvailable) return "tab";
-    return saved;
-  }
-  if (recommended === "sidecar" && sidecarAvailable) return "sidecar";
-  if (recommended === "tab") return "tab";
-  return sidecarAvailable ? "sidecar" : "tab";
+export function isLoopbackDeviceName(name: string): boolean {
+  const n = name.trim().toLowerCase();
+  return n.includes("blackhole") || n.includes("aseedo audio") || n.includes("aseedo loopback");
 }
 
-export function shouldWarnBrowserMic(): boolean {
-  try {
-    return localStorage.getItem(BROWSER_WARN_KEY) !== "1";
-  } catch {
-    return true;
-  }
-}
-
-export function ackBrowserMicWarning(): void {
-  try {
-    localStorage.setItem(BROWSER_WARN_KEY, "1");
-  } catch {
-    /* ignore */
-  }
-}
-
-export const BROWSER_MIC_WARNING =
-  "Browser microphone can interrupt Zoom/Teams/Meet in the same browser. Prefer Tab audio or Sidecar (native capture via aseedo) during calls.";
-
-export async function enumerateAudioInputs(): Promise<MediaDeviceInfo[]> {
-  if (!navigator.mediaDevices?.enumerateDevices) return [];
-  const devices = await navigator.mediaDevices.enumerateDevices();
-  return devices.filter((d) => d.kind === "audioinput");
-}
-
-function toError(caught: unknown): Error {
-  return caught instanceof Error ? caught : new Error(String(caught));
-}
-
-/**
- * Opens mic, tab, or nothing (sidecar — server captures).
- * `value: null` only when `mode === "sidecar"`.
- */
-export async function acquireCaptureStream(
-  mode: CaptureMode,
-  deviceId: string | null
-): Promise<Result<MediaStream | null, Error>> {
-  if (mode === "sidecar") {
-    return { ok: true, value: null };
-  }
-  if (mode === "tab") {
-    try {
-      const stream = await navigator.mediaDevices.getDisplayMedia({
-        video: { width: 1, height: 1, frameRate: 1 },
-        audio: true
-      });
-      for (const track of stream.getVideoTracks()) {
-        track.stop();
-      }
-      if (stream.getAudioTracks().length === 0) {
-        stream.getTracks().forEach((t) => t.stop());
-        return { ok: false, error: new Error(NO_TAB_AUDIO) };
-      }
-      return { ok: true, value: stream };
-    } catch (caught) {
-      return { ok: false, error: toError(caught) };
+export function partitionSidecarDevices(devices: readonly string[]): {
+  readonly voice: string[];
+  readonly loopback: string[];
+} {
+  const voice: string[] = [];
+  const loopback: string[] = [];
+  for (const name of devices) {
+    if (isLoopbackDeviceName(name)) {
+      loopback.push(name);
+    } else {
+      voice.push(name);
     }
   }
-  const audio: MediaTrackConstraints = {
-    echoCancellation: true,
-    noiseSuppression: true,
-    autoGainControl: true
-  };
-  if (deviceId) {
-    audio.deviceId = { exact: deviceId };
-  }
-  try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio });
-    return { ok: true, value: stream };
-  } catch (caught) {
-    return { ok: false, error: toError(caught) };
-  }
+  return { voice, loopback };
 }
 
-/** When the user revokes tab/window share, sync UI state (mic FAB off). */
-export function attachStreamEndHandlers(stream: MediaStream, onEnded: () => void): () => void {
-  const cleanups: Array<() => void> = [];
-  for (const track of stream.getTracks()) {
-    const handler = (): void => onEnded();
-    track.addEventListener("ended", handler);
-    cleanups.push(() => track.removeEventListener("ended", handler));
+/** Keep an explicit device (including loopback) when it is still available. */
+export function resolveSidecarDeviceSelection(
+  preferred: string,
+  devices: readonly string[],
+  recommendedVoice?: string
+): string {
+  const pref = preferred.trim();
+  if (pref && devices.includes(pref)) {
+    return pref;
   }
-  return (): void => {
-    for (const off of cleanups) off();
-  };
+  const saved = loadSidecarDevice()?.trim() ?? "";
+  if (saved && devices.includes(saved)) {
+    return saved;
+  }
+  return resolveVoiceSidecarDevice("", devices, recommendedVoice);
+}
+
+/** Pick a physical mic for voice STT (never loopback unless it is the only device). */
+export function resolveVoiceSidecarDevice(
+  current: string,
+  devices: readonly string[],
+  recommendedVoice?: string
+): string {
+  const { voice } = partitionSidecarDevices(devices);
+  if (voice.length === 0) {
+    return current.trim();
+  }
+  const cur = current.trim();
+  if (cur && !isLoopbackDeviceName(cur) && voice.includes(cur)) {
+    return cur;
+  }
+  const rec = recommendedVoice?.trim();
+  if (rec && voice.includes(rec)) {
+    return rec;
+  }
+  const saved = loadSidecarDevice();
+  if (saved && !isLoopbackDeviceName(saved) && voice.includes(saved)) {
+    return saved;
+  }
+  return voice[0] ?? "";
 }

@@ -9,11 +9,11 @@ import (
 	"log"
 	"os"
 	"os/exec"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"aseedo/internal/envconfig"
 	"aseedo/internal/strutil"
 )
 
@@ -22,18 +22,8 @@ import (
 //
 // First run may download .ort weights (can be slow). The sidecar usually caches on disk
 // (e.g. macOS: ~/Library/Caches/moonshine_voice/); later runs are mostly load/init until `ready`.
-const defaultMoonshineReadyTimeout = 15 * time.Minute
-
 func moonshineReadyTimeout() time.Duration {
-	v := strings.TrimSpace(os.Getenv("ASEEDO_MOONSHINE_READY_TIMEOUT_SEC"))
-	if v == "" {
-		return defaultMoonshineReadyTimeout
-	}
-	sec, err := strconv.Atoi(v)
-	if err != nil || sec <= 0 {
-		return defaultMoonshineReadyTimeout
-	}
-	return time.Duration(sec) * time.Second
+	return envconfig.MoonshineReadyTimeout()
 }
 
 type moonshineCallbacks struct {
@@ -44,10 +34,8 @@ type moonshineCallbacks struct {
 }
 
 func resolveMoonshineBin() (string, error) {
-	for _, k := range []string{"ASEEDO_MOONSHINE_BIN", "AUTOPRESO_MOONSHINE_BIN"} {
-		if v := strings.TrimSpace(os.Getenv(k)); v != "" {
-			return v, nil
-		}
+	if v := envconfig.MoonshineBin(); v != "" {
+		return v, nil
 	}
 	if p, err := exec.LookPath("autopreso-moonshine"); err == nil {
 		return p, nil

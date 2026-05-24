@@ -89,15 +89,15 @@
       "database": "db.cylinder",
       "external": "generic.box",
       "system": "generic.box",
-      "service": "arch.server",
+      "service": "app.server",
       "component": "generic.box",
       "client": "client.browser",
       "queue": "mq.queue",
       "cache": "cache.diamond",
-      "load_balancer": "aws.elb",
-      "gateway": "aws.api-gateway",
-      "storage": "aws.s3",
-      "worker": "aws.lambda"
+      "load_balancer": "app.server",
+      "gateway": "app.server",
+      "storage": "db.cylinder",
+      "worker": "app.server"
     },
     "byKeyword": [
       { "match": ["unique id generator", "id generator", "snowflake id", "snowflake", "uuid generator", "ulid"], "glyph": "generic.box" },
@@ -112,7 +112,8 @@
       { "match": ["sns"], "glyph": "aws.sns" },
       { "match": ["eventbridge", "event bridge"], "glyph": "aws.eventbridge" },
       { "match": ["step function"], "glyph": "aws.step-functions" },
-      { "match": ["api gateway"], "glyph": "aws.api-gateway" },
+      { "match": ["api gateway"], "glyph": "app.server" },
+      { "match": ["aws api gateway", "amazon api gateway"], "glyph": "aws.api-gateway" },
       { "match": ["cloudfront", "cdn"], "glyph": "aws.cloudfront" },
       { "match": ["cognito"], "glyph": "aws.cognito" },
       { "match": ["secrets manager"], "glyph": "aws.secrets-manager" },
@@ -143,18 +144,19 @@
       { "match": ["browser", "spa", "frontend", "website"], "glyph": "client.browser" },
       { "match": ["end user", "human user", "person", "actor", "human", "customer"], "glyph": "actor.person" },
       { "match": ["vpc", "subnet"], "glyph": "aws.vpc" },
-      { "match": ["load balancer", "nginx", "haproxy", "alb", "nlb", "elb", "reverse proxy", "lb"], "glyph": "aws.elb" },
+      { "match": ["load balancer", "nginx", "haproxy", "reverse proxy", "lb"], "glyph": "app.server" },
+      { "match": ["alb", "nlb", "elb", "aws load balancer"], "glyph": "aws.elb" },
       { "match": ["firewall", "waf"], "glyph": "aws.waf" },
       { "match": ["cron", "scheduler", "cronjob"], "glyph": "aws.scheduler" },
-      { "match": ["worker", "consumer", "daemon", "background"], "glyph": "aws.lambda" },
-      { "match": ["blob", "minio", "gcs", "cloud storage"], "glyph": "aws.s3" },
-      { "match": ["notification", "push", "alert"], "glyph": "aws.sns" },
+      { "match": ["worker", "consumer", "daemon", "background"], "glyph": "app.server" },
+      { "match": ["blob", "minio", "gcs", "cloud storage"], "glyph": "db.cylinder" },
+      { "match": ["notification", "push", "alert"], "glyph": "generic.box" },
       { "match": ["email", "smtp", "sendgrid", "ses"], "glyph": "arch.email" },
       { "match": ["server", "compute", "instance"], "glyph": "arch.server" }
     ],
     "labelAliases": [
       { "match": ["s3 bucket", "amazon s3"], "glyph": "aws.s3" },
-      { "match": ["api gw"], "glyph": "aws.api-gateway" }
+      { "match": ["api gw"], "glyph": "app.server" }
     ]
   }
 }

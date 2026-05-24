@@ -59,7 +59,7 @@ We are not at v0.1.0. The README describes intent plus what runs when you clone 
 | Phase 3 (undo/redo) | Done | `graph:undo` / `graph:redo`, Ctrl/Cmd+Z |
 | Phase 4 (persistence and export) | Planned | Save/load, export |
 | Design context (`set_context`) | Done (core) | Server, agent prompt, UI chip |
-| Audio coexistence | Partial | Tab + sidecar in one binary; virtual mic tee / Windows capture later |
+| Audio coexistence | Partial | Tab + sidecar + BlackHole on macOS; signed Aseedo Audio driver later |
 | Session knowledge graph | Planned (~v0.2.0) | Referents and discourse; proposes only, processor commits |
 | v0.1.0 (Phases 0–4) | ~50% | Release after alpha → rc |
 
@@ -120,6 +120,8 @@ Icon pick order: explicit glyph id (not wired from the server yet), label aliase
 | API keys | `apiKeys` in that file (or env on first-run seed) |
 | HTTP port | `ASEEDO_PORT`, then `ARCH_PORT`, then 3210 |
 
+All `ASEEDO_*` / `ARCH_PORT` variables are defined in [`internal/envconfig/envconfig.go`](internal/envconfig/envconfig.go).
+
 #### Speech-to-text (STT)
 
 Pick one provider in settings under `transcription.provider`.
@@ -171,7 +173,10 @@ By default the server waits for STT to be ready before you can listen. `ASEEDO_F
 | `ASEEDO_SKIP_TRANSCRIPTION_PREWARM=1` | Skip STT warmup (tests/CI) |
 | `ASEEDO_AUDIO_BIN` | Binary with `audio-capture` (default: same as `aseedo`) |
 | `ASEEDO_FFMPEG_BIN` | ffmpeg for sidecar capture |
+| `ASEEDO_AUDIO_VIRTUAL_DEVICE` | Default loopback device (e.g. `BlackHole 2ch`) |
 | `ASEEDO_AUDIO_READY_TIMEOUT_SEC` | Sidecar ready timeout |
+
+Loopback on macOS: install [BlackHole](https://existentialaudio.com/blackhole/), then `aseedo audio-setup`. See [docs/AUDIO.md](docs/AUDIO.md).
 
 #### Audio during Zoom / Teams / Meet
 
@@ -180,7 +185,7 @@ By default the server waits for STT to be ready before you can listen. `ASEEDO_F
 | Mode | When to use | Notes |
 |------|-------------|--------|
 | Tab | Meeting in this browser | `getDisplayMedia` on the tab; no ffmpeg |
-| Sidecar | Desktop app or OS mic | Server runs `aseedo audio-capture`; macOS/Linux + ffmpeg |
+| Sidecar | Desktop app, loopback (BlackHole), or OS mic | Server runs `aseedo audio-capture`; macOS/Linux + ffmpeg |
 | Browser | No call, or a second mic | Confirmation on first use |
 
 Sidecar is the same binary. Windows sidecar is not implemented; use Tab or Browser there.

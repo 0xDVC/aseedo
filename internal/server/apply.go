@@ -4,8 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
-	"os"
 
+	"aseedo/internal/envconfig"
 	"aseedo/internal/graph"
 )
 
@@ -66,7 +66,7 @@ func (s *Server) applyUndoRedo(undo bool, logPrefix string) bool {
 
 func logGraphUpdate(logPrefix string, fg graph.FlowGraph) {
 	log.Printf("%s: graph:update nodes=%d edges=%d", logPrefix, len(fg.Nodes), len(fg.Edges))
-	if os.Getenv("ASEEDO_DEBUG_GRAPH") == "" {
+	if !envconfig.DebugGraph() {
 		return
 	}
 	b, err := json.MarshalIndent(fg, "", "  ")

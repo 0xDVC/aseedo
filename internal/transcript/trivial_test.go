@@ -65,7 +65,7 @@ func TestIsTrivialUtterance(t *testing.T) {
 		{"Ha ha ha ha ha.", true},
 		{"some right over here at water.", true},
 		{"and it's also because most of the songs i write are exo and you don't give like i've never seen um", true},
-		{"Really? Yes, you know what I mean? I was killing someone that would take somebody out of the restaurant. It's going to be like, oh, okay. It was talking about grandkid.", true},
+		{"Really? Yes, you know what I mean? I was killing someone that would take somebody out of the kitchen. It's going to be like, oh, okay. It was talking about grandkid.", true},
 		{"There's nothing concerning this thing can never be completed on your own question.", true},
 		{"We have a question.", true},
 

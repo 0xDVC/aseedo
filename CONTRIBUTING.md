@@ -55,7 +55,7 @@ go build -o aseedo ./cmd/aseedo
 
 Open http://127.0.0.1:3210. If you're only touching the UI, `bun run dev` in `frontend/` proxies `/ws` and `/api` to the Go server on 3210.
 
-Env vars (`ASEEDO_FAST_LISTEN`, Moonshine paths, audio capture overrides) are listed in the [README](README.md).
+Env vars (`ASEEDO_FAST_LISTEN`, Moonshine paths, audio capture overrides) are listed in the [README](README.md) and implemented in [`internal/envconfig`](internal/envconfig/envconfig.go).
 
 ## Project structure
 
@@ -64,6 +64,8 @@ aseedo/
 ├── cmd/aseedo/                 # Server + `audio-capture` subcommand (one binary)
 ├── internal/
 │   ├── graph/                  # Domain graph, command processor, lint
+│   ├── envconfig/              # ASEEDO_* / ARCH_PORT env (single source of truth)
+│   ├── envmap/                 # Parse os.Environ() slices for tests
 │   ├── server/                 # WebSocket protocol, agent pipeline
 │   ├── session/                # Session token, cost, clarification state
 │   ├── agent/                  # LLM → command JSON

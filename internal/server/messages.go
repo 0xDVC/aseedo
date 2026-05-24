@@ -13,9 +13,12 @@ type message struct {
 	WSPath              string                  `json:"wsPath,omitempty"`
 	SessionID           *int64                  `json:"sessionId,omitempty"`
 	TranscriptionEngine string                  `json:"transcriptionEngine,omitempty"`
-	// Audio coexistence (Track C): browser picks captureMode; sidecar avoids getUserMedia.
+	// Audio: sidecar capture via ffmpeg (device name in audio:start).
 	AudioCaptureSidecarAvailable bool   `json:"audioCaptureSidecarAvailable,omitempty"`
 	RecommendedCaptureMode       string `json:"recommendedCaptureMode,omitempty"`
+	RecommendedLoopbackDevice    string   `json:"recommendedLoopbackDevice,omitempty"`
+	RecommendedSidecarDevice   string   `json:"recommendedSidecarDevice,omitempty"`
+	SidecarCaptureDevices      []string `json:"sidecarCaptureDevices,omitempty"`
 	Settings            settings.Sanitized      `json:"settings,omitempty"`
 	Status              string                  `json:"status,omitempty"`
 	Mode                string                  `json:"mode,omitempty"`

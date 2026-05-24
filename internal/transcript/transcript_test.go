@@ -8,7 +8,13 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"aseedo/internal/envconfig"
 )
+
+func feedAccepted(r FeedResult) bool {
+	return r != FeedRejected
+}
 
 func TestTurnQueueAggregatesFinal(t *testing.T) {
 	var got []string
@@ -20,10 +26,10 @@ func TestTurnQueueAggregatesFinal(t *testing.T) {
 		return nil
 	})
 	always := func(int64) bool { return true }
-	if !q.Feed(context.Background(), always, Chunk{Text: "add ", SessionID: 1, Final: false}) {
+	if !feedAccepted(q.Feed(context.Background(), always, Chunk{Text: "add ", SessionID: 1, Final: false})) {
 		t.Fatal("rejected partial")
 	}
-	if !q.Feed(context.Background(), always, Chunk{Text: "api", SessionID: 1, Final: true}) {
+	if !feedAccepted(q.Feed(context.Background(), always, Chunk{Text: "api", SessionID: 1, Final: true})) {
 		t.Fatal("rejected final")
 	}
 	done.Wait()
@@ -43,11 +49,11 @@ func TestTurnQueueDebounceMergesRapidCommits(t *testing.T) {
 	})
 	always := func(int64) bool { return true }
 
-	if !q.Feed(context.Background(), always, Chunk{Text: "Let's try payment.", SessionID: 1, Final: true}) {
+	if !feedAccepted(q.Feed(context.Background(), always, Chunk{Text: "Let's try payment.", SessionID: 1, Final: true})) {
 		t.Fatal("feed first")
 	}
 	time.Sleep(50 * time.Millisecond)
-	if !q.Feed(context.Background(), always, Chunk{Text: "and the payment database", SessionID: 1, Final: true}) {
+	if !feedAccepted(q.Feed(context.Background(), always, Chunk{Text: "and the payment database", SessionID: 1, Final: true})) {
 		t.Fatal("feed second")
 	}
 	select {
@@ -83,7 +89,7 @@ func TestTurnQueueCoalescesQueuedWhileHandlerBusy(t *testing.T) {
 	})
 	always := func(int64) bool { return true }
 
-	if !q.Feed(context.Background(), always, Chunk{Text: "onephrase", SessionID: 1, Final: true}) {
+	if !feedAccepted(q.Feed(context.Background(), always, Chunk{Text: "onephrase", SessionID: 1, Final: true})) {
 		t.Fatal("feed first")
 	}
 	got1 := <-firstStarted
@@ -91,10 +97,10 @@ func TestTurnQueueCoalescesQueuedWhileHandlerBusy(t *testing.T) {
 		t.Fatalf("first utterance %q", got1)
 	}
 
-	if !q.Feed(context.Background(), always, Chunk{Text: "twoline", SessionID: 1, Final: true}) {
+	if !feedAccepted(q.Feed(context.Background(), always, Chunk{Text: "twoline", SessionID: 1, Final: true})) {
 		t.Fatal("feed second")
 	}
-	if !q.Feed(context.Background(), always, Chunk{Text: "threeline", SessionID: 1, Final: true}) {
+	if !feedAccepted(q.Feed(context.Background(), always, Chunk{Text: "threeline", SessionID: 1, Final: true})) {
 		t.Fatal("feed third")
 	}
 
@@ -127,12 +133,12 @@ func TestTurnQueueSerializesHandlers(t *testing.T) {
 	})
 	always := func(int64) bool { return true }
 
-	if !q.Feed(context.Background(), always, Chunk{Text: "first", SessionID: 1, Final: true}) {
+	if !feedAccepted(q.Feed(context.Background(), always, Chunk{Text: "first", SessionID: 1, Final: true})) {
 		t.Fatal("rejected")
 	}
 	// Wait until the first handler is running (past debounce) before queuing the second.
-	time.Sleep(debounceDelay + 100*time.Millisecond)
-	if !q.Feed(context.Background(), always, Chunk{Text: "second", SessionID: 1, Final: true}) {
+	time.Sleep(envconfig.TranscriptDebounce() + 100*time.Millisecond)
+	if !feedAccepted(q.Feed(context.Background(), always, Chunk{Text: "second", SessionID: 1, Final: true})) {
 		t.Fatal("rejected second")
 	}
 	close(block)
@@ -155,13 +161,13 @@ func TestTurnQueuePartialResetWhenSessionChanges(t *testing.T) {
 		return nil
 	})
 	always := func(int64) bool { return true }
-	if !q.Feed(context.Background(), always, Chunk{Text: "old", SessionID: 1, Final: false}) {
+	if !feedAccepted(q.Feed(context.Background(), always, Chunk{Text: "old", SessionID: 1, Final: false})) {
 		t.Fatal("rejected")
 	}
-	if !q.Feed(context.Background(), always, Chunk{Text: "new", SessionID: 2, Final: false}) {
+	if !feedAccepted(q.Feed(context.Background(), always, Chunk{Text: "new", SessionID: 2, Final: false})) {
 		t.Fatal("rejected")
 	}
-	if !q.Feed(context.Background(), always, Chunk{Text: "", SessionID: 2, Final: true}) {
+	if !feedAccepted(q.Feed(context.Background(), always, Chunk{Text: "", SessionID: 2, Final: true})) {
 		t.Fatal("rejected final")
 	}
 	done.Wait()
@@ -184,12 +190,12 @@ func TestTurnQueueCloseCancelsHandlerContext(t *testing.T) {
 		}
 		return nil
 	})
-	if !q.Feed(context.Background(), func(int64) bool { return true }, Chunk{Text: "add node", SessionID: 1, Final: true}) {
+	if !feedAccepted(q.Feed(context.Background(), func(int64) bool { return true }, Chunk{Text: "add node", SessionID: 1, Final: true})) {
 		t.Fatal("feed failed")
 	}
 	select {
 	case <-started:
-	case <-time.After(debounceDelay + 2*time.Second):
+	case <-time.After(envconfig.TranscriptDebounce() + 2*time.Second):
 		t.Fatal("timeout waiting for handler start")
 	}
 	q.Close()
@@ -207,13 +213,13 @@ func TestTurnQueueValidRejects(t *testing.T) {
 		return nil
 	})
 	valid := func(id int64) bool { return id == 2 }
-	if q.Feed(context.Background(), valid, Chunk{Text: "skip", SessionID: 1, Final: true}) {
+	if feedAccepted(q.Feed(context.Background(), valid, Chunk{Text: "skip", SessionID: 1, Final: true})) {
 		t.Fatal("expected reject")
 	}
-	if !q.Feed(context.Background(), valid, Chunk{Text: "alpha", SessionID: 2, Final: true}) {
+	if !feedAccepted(q.Feed(context.Background(), valid, Chunk{Text: "alpha", SessionID: 2, Final: true})) {
 		t.Fatal("expected accept")
 	}
-	time.Sleep(debounceDelay + 100*time.Millisecond)
+	time.Sleep(envconfig.TranscriptDebounce() + 100*time.Millisecond)
 	if atomic.LoadInt32(&calls) != 1 {
 		t.Fatalf("calls = %d", calls)
 	}
@@ -232,7 +238,7 @@ func TestEmptyFinalDoesNotEnqueue(t *testing.T) {
 	// Final with whitespace-only partial
 	q.Feed(context.Background(), always, Chunk{Text: "   ", SessionID: 1, Final: false})
 	q.Feed(context.Background(), always, Chunk{Text: "", SessionID: 1, Final: true})
-	time.Sleep(debounceDelay + 50*time.Millisecond)
+	time.Sleep(envconfig.TranscriptDebounce() + 50*time.Millisecond)
 	if n := atomic.LoadInt32(&calls); n != 0 {
 		t.Fatalf("handler called %d times for empty utterance", n)
 	}
@@ -271,7 +277,7 @@ func TestFeedRejectsCancelledContext(t *testing.T) {
 	})
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if q.Feed(ctx, func(int64) bool { return true }, Chunk{Text: "nope", SessionID: 1, Final: true}) {
+	if feedAccepted(q.Feed(ctx, func(int64) bool { return true }, Chunk{Text: "nope", SessionID: 1, Final: true})) {
 		t.Fatal("expected false when ctx is done")
 	}
 	q.Close()
@@ -287,7 +293,7 @@ func TestOversizeFinalStillEnqueuesCapped(t *testing.T) {
 		return nil
 	})
 	huge := strings.Repeat("a", maxPartialBytes+1)
-	if !q.Feed(context.Background(), func(int64) bool { return true }, Chunk{Text: huge, SessionID: 1, Final: true}) {
+	if !feedAccepted(q.Feed(context.Background(), func(int64) bool { return true }, Chunk{Text: huge, SessionID: 1, Final: true})) {
 		t.Fatal("feed rejected")
 	}
 	done.Wait()
@@ -353,7 +359,7 @@ func TestValidRunsUnderLock(t *testing.T) {
 
 	// Now a stale chunk from session 1 arrives — valid(1) should return false
 	// because currentSession is now 2.
-	accepted := q.Feed(context.Background(), valid, Chunk{Text: "STALE", SessionID: 1, Final: false})
+	accepted := feedAccepted(q.Feed(context.Background(), valid, Chunk{Text: "STALE", SessionID: 1, Final: false}))
 	if accepted {
 		t.Fatal("stale session 1 chunk was accepted after session advanced to 2")
 	}
