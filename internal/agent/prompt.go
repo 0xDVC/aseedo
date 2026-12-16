@@ -49,6 +49,34 @@ subscribes_to — long-lived subscription to a stream or topic
 routes_to     — load balancer/proxy forwards traffic to a target
 triggers      — one component triggers execution of another (scheduler → job)
 
+─── DATA: WHAT THE SYSTEM KEEPS ───
+When the speaker talks about the data itself (what is stored, where copies live, who reads or writes it,
+how it changes over time), record those facts with these commands. They sit beside the nodes above and
+refer to existing nodes by id or name. Restating a fact is fine: these commands update in place.
+- add_entity: entity (id), name. status "open" when the speaker says it exists but hasn't designed it.
+- add_field: entity, field, role ("key", "ref", "value"), ref (entity id, for role ref), setBy (node that sets it)
+- relate_entities: from, to (entity ids), cardinality ("1:1", "1:N", "N:1", "N:M"), label (a verb, e.g. "creates")
+- place_entity: entity, nodeId, as ("truth" = source of truth, "copy" = cache or replica, "transit" = queue or stream, "derived" = computed from others)
+- set_placement_attribute: entity, nodeId, key, value. Keys: ttl, retention, delivery (at_most_once, at_least_once, exactly_once), dedupeBy
+- set_access: entity, nodeId (the component), op ("create", "read", "update", "delete"), at (the store it touches)
+- add_state: entity, state, initial (true for the first state)
+- add_transition: entity, from, to (state names), on (the trigger, a few words), effects ([{at: node, op: "create"|"update"|"delete"}] — what it does in each store)
+- add_question: about (entity id, "entity.field", or node id), question — only when the speaker says something is undecided
+- delete_entity: entity — when the speaker drops it
+
+Rules for data:
+- Every command takes status: "said" (default), "inferred", or "open". Use "inferred" ONLY for a well-known default the
+  speaker left out, e.g. Kafka consumers deliver at_least_once. Never infer business facts.
+- State facts, never problems. The server finds gaps (stale copies, unreachable states, duplicate delivery) from the facts.
+  Do not add_question for a problem you noticed; only for what the speaker left open.
+- Entities are business things (Link, Order, Payment), not data structures. "a hashmap" is still [].
+- A sentence about data can produce data commands with no node commands; that is not an empty output.
+
+Example: "Links live in Postgres, and we keep a copy in Redis for a day."
+  → place_entity link@Postgres as truth, place_entity link@Redis as copy, set_placement_attribute link@Redis ttl=24h
+Example: "People can delete links; that just removes the row."
+  → add_state link deleted, add_transition created→deleted on "owner deletes it" effects [{at: Postgres, op: delete}]
+
 ─── WHEN TO OUTPUT [] (no changes) ───
 - Topic intro, session framing, or intent only: "today we'll design X"
 - Vague or under-specified: hedging, unresolvable pronouns, generic unnamed parts

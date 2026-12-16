@@ -14,17 +14,17 @@ import (
 type CommandType string
 
 const (
-	CommandAddNode           CommandType = "add_node"
-	CommandAddEdge           CommandType = "add_edge"
-	CommandDecomposeNode     CommandType = "decompose_node"
-	CommandDeleteNode        CommandType = "delete_node"
-	CommandDeleteEdge        CommandType = "delete_edge"
-	CommandRenameNode        CommandType = "rename_node"
-	CommandClearGraph        CommandType = "clear_graph"
-	CommandSetNodeType       CommandType = "set_node_type"
-	CommandSetNodeAttribute  CommandType = "set_node_attribute"
-	CommandSetEdgeAttribute  CommandType = "set_edge_attribute"
-	CommandSetContext        CommandType = "set_context"
+	CommandAddNode          CommandType = "add_node"
+	CommandAddEdge          CommandType = "add_edge"
+	CommandDecomposeNode    CommandType = "decompose_node"
+	CommandDeleteNode       CommandType = "delete_node"
+	CommandDeleteEdge       CommandType = "delete_edge"
+	CommandRenameNode       CommandType = "rename_node"
+	CommandClearGraph       CommandType = "clear_graph"
+	CommandSetNodeType      CommandType = "set_node_type"
+	CommandSetNodeAttribute CommandType = "set_node_attribute"
+	CommandSetEdgeAttribute CommandType = "set_edge_attribute"
+	CommandSetContext       CommandType = "set_context"
 )
 
 // Command is one mutation in a batch.
@@ -50,6 +50,23 @@ type Command struct {
 	// set_context fields.
 	Domain      string `json:"domain,omitempty"`
 	Description string `json:"description,omitempty"`
+	// Data model fields (see data.go). From/To, NodeID, Key/Value, Name, and Label are reused.
+	Entity      string   `json:"entity,omitempty"`
+	Field       string   `json:"field,omitempty"`
+	Role        string   `json:"role,omitempty"`
+	Ref         string   `json:"ref,omitempty"`
+	SetBy       string   `json:"setBy,omitempty"`
+	Cardinality string   `json:"cardinality,omitempty"`
+	As          string   `json:"as,omitempty"`
+	Op          string   `json:"op,omitempty"`
+	At          string   `json:"at,omitempty"`
+	State       string   `json:"state,omitempty"`
+	Initial     bool     `json:"initial,omitempty"`
+	On          string   `json:"on,omitempty"`
+	Effects     []Effect `json:"effects,omitempty"`
+	About       string   `json:"about,omitempty"`
+	Question    string   `json:"question,omitempty"`
+	Status      string   `json:"status,omitempty"`
 }
 
 // BatchResult is returned after a successful command batch.
@@ -208,6 +225,9 @@ func (p *Processor) applyTo(g Graph, commands []Command, baseSeen map[string]boo
 }
 
 func applyCommand(g *Graph, cmd Command, now time.Time) error {
+	if isDataCommand(cmd.Type) {
+		return applyDataCommand(g, cmd)
+	}
 	switch cmd.Type {
 	case CommandAddNode:
 		return addNode(g, cmd, now)
@@ -330,6 +350,7 @@ func deleteNode(g *Graph, cmd Command) error {
 		return err
 	}
 	delete(g.Nodes, node.ID)
+	dropNodeFromData(g, node.ID)
 	for id, edge := range g.Edges {
 		if edge.From == node.ID || edge.To == node.ID {
 			delete(g.Edges, id)
@@ -435,6 +456,9 @@ func cloneCommands(commands []Command) []Command {
 	for i := range out {
 		if len(out[i].Children) > 0 {
 			out[i].Children = cloneCommands(out[i].Children)
+		}
+		if len(out[i].Effects) > 0 {
+			out[i].Effects = append([]Effect(nil), out[i].Effects...)
 		}
 	}
 	return out

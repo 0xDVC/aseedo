@@ -59,6 +59,8 @@ type graphPromptCompact struct {
 	NodeCount int               `json:"nodeCount"`
 	EdgeCount int               `json:"edgeCount"`
 	Nodes     []graphPromptNode `json:"nodes"`
+	// Entities keeps data-model entity ids visible so the LLM can keep referring to them.
+	Entities []string `json:"entities,omitempty"`
 }
 
 func marshalGraphForPrompt(g graph.Graph) (string, error) {
@@ -87,6 +89,12 @@ func marshalGraphForPrompt(g graph.Graph) (string, error) {
 		brief[i] = graphPromptNode{ID: n.ID, Name: n.Name, Type: n.Type, ParentID: n.ParentID}
 	}
 
+	var entities []string
+	if g.Data != nil {
+		for _, e := range g.Data.Entities {
+			entities = append(entities, e.ID)
+		}
+	}
 	edgeN := len(g.Edges)
 	try := func(nKeep int) ([]byte, error) {
 		nodes := brief
@@ -101,6 +109,7 @@ func marshalGraphForPrompt(g graph.Graph) (string, error) {
 			NodeCount: len(brief),
 			EdgeCount: edgeN,
 			Nodes:     nodes,
+			Entities:  entities,
 		})
 	}
 

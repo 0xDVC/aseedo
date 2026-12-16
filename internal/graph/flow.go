@@ -11,6 +11,9 @@ type FlowGraph struct {
 	Context *Context   `json:"context,omitempty"`
 	Nodes   []FlowNode `json:"nodes"`
 	Edges   []FlowEdge `json:"edges"`
+	// Data and Warnings are recomputed on every update, so gaps follow the conversation.
+	Data     *DataModel `json:"data,omitempty"`
+	Warnings []Warning  `json:"warnings,omitempty"`
 }
 
 // FlowNode is one node in the graph:update WebSocket payload.
@@ -70,9 +73,11 @@ func (g Graph) ToFlowGraph() FlowGraph {
 	sort.Slice(edges, func(i, j int) bool { return edges[i].ID < edges[j].ID })
 
 	out := FlowGraph{
-		Context: g.Context,
-		Nodes:   make([]FlowNode, 0, len(nodes)),
-		Edges:   make([]FlowEdge, 0, len(edges)),
+		Context:  g.Context,
+		Nodes:    make([]FlowNode, 0, len(nodes)),
+		Edges:    make([]FlowEdge, 0, len(edges)),
+		Data:     g.Data.clone(),
+		Warnings: g.Lint(),
 	}
 	for _, node := range nodes {
 		out.Nodes = append(out.Nodes, FlowNode{

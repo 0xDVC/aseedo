@@ -74,6 +74,8 @@ type Graph struct {
 	Context *Context        `json:"context,omitempty"`
 	Nodes   map[string]Node `json:"nodes"`
 	Edges   map[string]Edge `json:"edges"`
+	// Data is what the system keeps and how it moves; nil until the speaker describes any.
+	Data *DataModel `json:"data,omitempty"`
 }
 
 // New returns an empty architecture graph.
@@ -97,6 +99,7 @@ func (g Graph) Clone() Graph {
 	for id, edge := range g.Edges {
 		next.Edges[id] = edge
 	}
+	next.Data = g.Data.clone()
 	return next
 }
 

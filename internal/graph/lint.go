@@ -21,7 +21,10 @@ type Warning struct {
 	Rule     string   `json:"rule"`
 	NodeID   string   `json:"nodeId,omitempty"`
 	EdgeID   string   `json:"edgeId,omitempty"`
-	Message  string   `json:"message"`
+	// Entity and About place data-model gaps: About is an entity id, "entity.field", "entity:state", or a node id.
+	Entity  string `json:"entity,omitempty"`
+	About   string `json:"about,omitempty"`
+	Message string `json:"message"`
 }
 
 // Lint inspects the graph for structural issues and returns warnings.
@@ -32,6 +35,7 @@ func (g Graph) Lint() []Warning {
 	ws = append(ws, lintUnreachableFromClients(g)...)
 	ws = append(ws, lintCycles(g)...)
 	ws = append(ws, lintInvertedDependencies(g)...)
+	ws = append(ws, lintData(g)...)
 	return ws
 }
 
