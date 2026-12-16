@@ -1,16 +1,16 @@
 # Aseedo
 
-**Talk through a system design. Aseedo draws it as you go, and asks about what you haven't decided yet.**
+**Talk through a system design until you understand it. Aseedo draws as you speak, asks about what you haven't worked out, and remembers what you've learned.**
 
-![Aseedo following a link through a URL shortener and pointing out that a deleted link stays in the Redis cache](.github/readme/following-a-link.png)
+![Aseedo following a link through a URL shortener and noting in red that a deleted link lives on in the Redis copy](.github/readme/following-a-link.png)
 
-Aseedo replaces the whiteboard pen. You explain a system out loud, the way you would in a design review, an interview, or to a new teammate. A hand-drawn diagram builds up a few seconds behind you. You don't stop to drag boxes, and nobody has to redraw the picture afterwards from a recording.
+Most of us now think through hard problems by handing them to a model. The work gets done, but when the chat closes, little of it stays with us. The model did the understanding, and we got an answer.
 
-It also listens like a good reviewer. Beyond the boxes, it keeps track of the data your system holds and where each copy lives. When you ask "any gaps?", it points at the parts of your design that don't add up yet.
+Aseedo is built for the other half: a place to work a design out yourself, out loud, and come away knowing it. You explain a system the way you would at a whiteboard, and a hand-drawn diagram builds a few seconds behind you. When your design has a hole, Aseedo doesn't fill it. It asks the question that leads you there, and it keeps a record of which ideas you've worked through and which ones you keep skipping.
 
 **Status: early and changing.** It runs from source on `main`. Prompts, commands, and behavior change without notice. See [Where it is today](#where-it-is-today).
 
-## What it's like
+## What a session is like
 
 You say:
 
@@ -18,28 +18,45 @@ You say:
 >
 > "People can delete links. That just removes the row from Postgres."
 
-Aseedo draws Postgres and Redis, marks Postgres as the source of truth, and marks Redis as a copy with a 24-hour life. It draws a link's life as states: created, cached, evicted, deleted. Then it writes a note next to Redis:
+Aseedo draws Postgres and Redis, marks Postgres as the source of truth and Redis as a copy that lives for 24 hours, and sketches a link's life: created, cached, deleted. Then it marks Redis in red and asks:
 
-> *"owner deletes it" changes Postgres but not the copy in Redis, so it lives on for up to 24h.*
+> *When the source of truth changes, what tells each copy?*
 
-In other words, a deleted link keeps redirecting for up to a day. You didn't ask for that, and you'd likely miss it on a whiteboard.
+It doesn't say "invalidate the cache". You look at the board, notice that a deleted link keeps redirecting for a day, and say:
 
-## What makes it different
+> "Wait, deleting has to drop the Redis key too."
 
-- **It follows your speech, not a form.** People think out loud: half-sentences, corrections, "actually, let's use Postgres". Aseedo draws only what you commit to, and leaves the board alone while you explain HTTP for five minutes.
-- **It models the data, not just the boxes.** Most design gaps aren't missing boxes. They're about data: a copy that outlives the original, a queue that replays into a table that then counts twice, a field that points at something nobody stores. Aseedo tracks what the system keeps, who writes and reads it, where each copy lives, and how it changes over time.
-- **Its questions come from rules, not opinions.** The language model only writes down what you said. A small set of fixed checks finds the gaps, so the same design always raises the same questions, and the model can't invent a problem.
-- **You stay in charge.** When the model fills in a well-known default, like Kafka delivering messages at least once, the board marks it "(assumed)". When you say "the API" and there are two, it asks which one you meant.
+The circle goes away, and that sentence goes into your record as yours. You just worked out cache invalidation, in your own words, on your own design.
+
+## What stays with you
+
+![The learner's record: concepts met across four designs, ticks where they closed a gap in their own words, circles where they left it open, and a note that they solved cache invalidation once and then left it open three times](.github/readme/what-you-kept.png)
+
+Every question Aseedo asks belongs to a concept: cache invalidation, idempotency, data ownership, replay windows, complete lifecycles, data provenance. Across sessions it keeps one page per learner:
+
+- **A tick** where you closed a gap yourself, with the words you used.
+- **A circle** where you left it open.
+- **A note** when a pattern shows, such as a concept you solved once and then stopped noticing.
+
+Next time that concept comes up, the board asks you first.
+
+## Why it works this way
+
+- **It asks; you answer.** A gap shows up as a question about your design, never as the fix. Understanding comes from the moment you see it yourself, so Aseedo leaves that moment to you.
+- **Its questions come from rules, not opinions.** The language model only writes down what you said. A small set of fixed checks finds the gaps, so the same design always raises the same question, and the model can't invent a problem. Each check is one concept, which makes your progress something you can actually measure.
+- **It models the data, not just the boxes.** Most design mistakes aren't missing boxes. They're a copy that outlives the original, a queue that replays into a table that counts twice, or a field that points at something nobody stores. Aseedo tracks what the system keeps, who writes and reads it, where each copy lives, and how it changes.
+- **It keeps your words apart from the model's.** When the model fills in a well-known default, like Kafka delivering at least once, the board marks it "(assumed)". Only a gap closed by what you said counts as yours.
+- **It follows your speech, not a form.** People think out loud in half-sentences and corrections. Aseedo draws only what you commit to and leaves the board alone while you explain HTTP for five minutes.
 
 ![The data view: Link, Click, and an undecided Owner, with where each one lives](.github/readme/the-data.png)
 
 ## Who it's for
 
-- **Engineers designing a system**, to think out loud and catch holes before they become incidents.
-- **Candidates and interviewers** in system design interviews, so the diagram keeps up with the conversation.
-- **Anyone explaining a system**, in a design review, onboarding, or a talk, so the picture builds as the story does.
+- **People learning system design**: students, engineers moving into backend or infrastructure work, and interview candidates. Practice out loud, and see which concepts you handle and which you keep missing.
+- **Engineers designing a real system**, to catch holes before they become incidents, and to get better at catching them.
+- **Mentors and interviewers**, who can see how someone reasons through a design, not only the final diagram.
 
-We start with system design on purpose. It gives the tool one clear job: help people see how their system really works, layer by layer. The same idea, turning speech into a structured picture that asks good questions, could later apply elsewhere.
+We start with system design on purpose. It has a clear set of concepts that the rules can check, so "did you learn it?" has a real answer. The same loop of talking, drawing, asking, and remembering could later apply to other subjects.
 
 ## Where it is today
 
@@ -50,7 +67,9 @@ We start with system design on purpose. It gives the tool one clear job: help pe
 - The server keeps the data model and runs the gap checks after every change.
 
 **In progress:**
-- The hand-drawn data board above is a prototype page (see [Prototypes](#prototypes)). The main Excalidraw canvas doesn't show the data model yet.
+- The hand-drawn data board and the learner record above are prototype pages (see [Prototypes](#prototypes)). The main Excalidraw canvas doesn't show the data model or ask its questions yet.
+- The data board still writes each gap out as a statement, as in the screenshot at the top. Asking the concept's question instead, and holding back the fix, is next.
+- The learner record replays scripted sessions through the real gap checks. Real sessions aren't saved yet, so nothing carries over between runs.
 - The model's data commands are tested with scripted input. A real spoken session hasn't been evaluated yet.
 - The data board's "follow one thing through the system" view only lays out the URL shortener example so far.
 - Save/load, export, and our own Moonshine build are still to come.
@@ -217,16 +236,16 @@ Every command takes `status`: `said` (default), `inferred` (a default the model 
 
 After every batch the server checks the model and sends the findings with the update:
 
-| Rule | Fires when |
-|---|---|
-| `ref_to_unstored` | A field points to an entity no store keeps |
-| `unreachable_state` | Nothing moves an entity into a state |
-| `stale_copy` | A transition changes the source of truth but leaves a copy, which lives on until its TTL |
-| `duplicates_on_replay` | At-least-once delivery into a store with no dedupe key |
-| `transit_without_retention` | A queue holds data with no retention set (your replay window) |
-| `field_without_setter` | No component sets a field |
+| Rule | Fires when | Concept it teaches |
+|---|---|---|
+| `ref_to_unstored` | A field points to an entity no store keeps | Data ownership |
+| `unreachable_state` | Nothing moves an entity into a state | Complete lifecycles |
+| `stale_copy` | A transition changes the source of truth but leaves a copy, which lives on until its TTL | Cache invalidation |
+| `duplicates_on_replay` | At-least-once delivery into a store with no dedupe key | Idempotency |
+| `transit_without_retention` | A queue holds data with no retention set (your replay window) | Replay windows |
+| `field_without_setter` | No component sets a field | Data provenance |
 
-The structural checks (orphan nodes, cycles, unreachable services) run in the same pass.
+The concepts and the question asked for each live in `frontend/src/prototype/concepts.ts` for now. The structural checks (orphan nodes, cycles, unreachable services) run in the same pass.
 
 ## Prototypes
 
