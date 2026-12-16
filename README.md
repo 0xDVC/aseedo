@@ -1,82 +1,95 @@
 # Aseedo
 
-Work in progress. There is no stable release yet, and the first public prerelease (`v0.1.0-alpha.*`) is not something you should treat as a finished product. If you run it today, you build from source on `main` and accept that things will move.
+Aseedo is a whiteboard that follows you while you talk through a system design. You describe the system out loud and the diagram forms as you go, a few seconds behind you. You don't type or drag boxes. It also keeps track of the data the system holds, and when you ask, it points out what your design hasn't answered yet.
 
-The idea I am building toward: you talk through an architecture and get a live diagram on Excalidraw, usually a few seconds after you finish a phrase. Say "add an API, a Postgres DB, wire the API to the DB" and boxes and arrows should appear. Ramble about HTTP headers for ten minutes and the board should mostly stay still. We want to draw what you are designing, not transcribe a lecture.
+Say "links live in Postgres, and we keep a copy in Redis for a day", then later "deleting a link just removes the row". The board draws both, and then asks you: "owner deletes it" changes Postgres but not the copy in Redis, so it lives on for up to 24h. Was that on purpose?
 
-Under the hood (as implemented on `main` today): audio becomes text, text becomes a typed graph on a Go server, and the browser projects that graph to Excalidraw. The server owns the graph. The model only suggests edits as JSON commands; a processor applies them on a clone or rejects them. If you say "the API" and there are two APIs, we stop and ask which one you mean instead of guessing.
+> Status: pre-release, built from source on `main`. Prompts, commands, and behavior change without notice. Tags follow [VERSIONING.md](VERSIONING.md) (`v0.1.0-alpha.*` → `v0.1.0-rc.*` → `v0.1.0`); check [GitHub releases](https://github.com/0xDVC/aseedo/releases) for what is published.
 
-> Status: pre-release. Core paths work for us locally; APIs, prompts, and behavior change without notice. Tags follow [VERSIONING.md](VERSIONING.md) (`v0.1.0-alpha.*` → `v0.1.0-rc.*` → `v0.1.0`). Check [GitHub releases](https://github.com/0xDVC/aseedo/releases) for what is actually published; `main` may be ahead of the newest tag.
+## The idea
 
-## Built on [Autopreso](https://github.com/kunchenguid/autopreso)
+People watch system design videos where the diagram grows alongside the explanation. Aseedo replaces the pen in that picture. You talk and it draws, so you can think out loud instead of stopping to sketch.
 
-Aseedo grew out of [Autopreso](https://github.com/kunchenguid/autopreso) by [Kun Chen](https://github.com/kunchenguid). We kept the local-first pieces that already worked: loopback HTTP/WebSocket, 24 kHz PCM, settings under `~/.config/aseedo/`.
+Drawing boxes is the easy part. Most design gaps aren't missing boxes. They're about data: a copy that outlives the original, a queue that replays into a table that counts twice, a field that points at something no one stores. So Aseedo keeps two models as you talk:
 
-One binary (`go build -o aseedo ./cmd/aseedo`) runs the server and can spawn `aseedo audio-capture` for native mic capture on macOS/Linux when you need ffmpeg. You do not maintain a separate audio daemon.
+- **The architecture:** components and how they talk (nodes and edges).
+- **The data:** what the system keeps, which fields each thing has and who sets them, every place a copy lives (source of truth, cache copy, in transit), who reads and writes it, and how it changes over time (states and transitions).
 
-Speech-to-text and the agent are separate. Local STT goes through Autopreso's `autopreso-moonshine` where you install it (npm on macOS; `ASEEDO_MOONSHINE_BIN` on Linux). We plan our own Moonshine binary later. Cloud STT is OpenAI Realtime plus an API key, on any OS. Details under [Speech-to-text](#speech-to-text-stt).
-
-What we bent toward architecture sessions:
-
-- The graph lives in Go (`CommandProcessor`), not in Excalidraw scene JSON.
-- The LLM proposes commands; the processor commits or blocks. Ambiguous names trigger a picker.
-- `set_context` records what you are building (name, domain, notes) so later utterances are interpreted in that frame. The UI shows a small "Designing …" chip when it is set.
-- Nodes can use icons from prepared `.excalidrawlib` libraries when you build the glyph catalog.
-- You can move domain nodes on the canvas; arrows stay bound; freehand sketch persists locally.
-
-Thanks to Kun and the Autopreso contributors. Other credits are in [NOTICE](NOTICE).
+The design stays yours. The model only records what you said, and fills in a well-known default (like Kafka delivering at least once) only when it marks it as assumed. Gaps come from fixed rules over those facts, not from the model's opinion. The same design always raises the same questions.
 
 ## How it works
 
 ```text
-Audio (tab / browser / sidecar) → 24 kHz PCM → STT → transcript
-       → agent (LLM) → command batch
-       → CommandProcessor (validate on clone, apply | graph:ambiguous)
-       → graph:update → Excalidraw (+ your sketch layer)
+Audio (tab / browser / sidecar) → 24 kHz PCM → speech to text → transcript
+       → agent (LLM) → {"commands":[...]}  (facts only)
+       → Go processor: validate on a clone, apply or ask which one you meant
+       → gap rules (lint) over the updated model
+       → graph:update { nodes, edges, data, warnings } → the browser
 ```
 
-On a live call, use tab or sidecar capture when you can so the browser does not grab the meeting mic. See [Audio during calls](#audio-during-zoom--teams--meet).
+The Go server owns the model. The LLM proposes commands, and the processor applies the whole batch or rejects it. If you say "the API" and there are two, it asks which one instead of guessing. Undo and redo replay the command log, so data facts undo with everything else.
 
-STT turns audio into text (Moonshine or OpenAI Realtime). The agent returns only `{"commands":[...]}`: add node, add edge, `set_context`, rename, and so on, or `[]` when nothing on the board should change. The processor checks structure and node references. Zero or multiple matches for a name produces `graph:ambiguous`; you choose in a modal and the server applies `graph:resolve`. The browser renders the committed graph with glyphs or simple shapes, layout, and bound edges. If you drag a node, we keep that position across the next `graph:update`.
+### Commands
 
-The canvas is Excalidraw. Sketch on top if you want. Domain layout you moved is remembered locally until a full reprojection replaces it.
+The architecture commands are `set_context`, `add_node`, `add_edge`, `decompose_node`, `rename_node`, `set_node_type`, `set_node_attribute`, `set_edge_attribute`, `delete_node`, `delete_edge`, and `clear_graph`.
 
-## Roadmap and status
+The data commands are upserts, so restating a fact updates it instead of failing:
 
-We are not at v0.1.0. The README describes intent plus what runs when you clone and build today, not a shipped guarantee.
+| Command | States |
+|---|---|
+| `add_entity` | A thing the system keeps (Link, Order). `status: "open"` if it exists but isn't designed yet |
+| `add_field` | A field: `key`, `value`, or `ref` to another entity, plus the component that sets it |
+| `relate_entities` | Two entities, a cardinality (`1:N`), and a verb |
+| `place_entity` | Where a copy lives: `truth`, `copy`, `transit`, or `derived` |
+| `set_placement_attribute` | `ttl`, `retention`, `delivery`, `dedupeBy` for that copy |
+| `set_access` | Which component creates, reads, updates, or deletes it, and in which store |
+| `add_state`, `add_transition` | The lifecycle, and what each transition does in each store |
+| `add_question`, `delete_entity` | Something you left open; dropping an entity |
 
-| Release step | Where we are |
-|--------------|--------------|
-| First public alpha (`v0.1.0-alpha.1`) | Tag may exist locally; confirm on [releases](https://github.com/0xDVC/aseedo/releases) before assuming it is out |
-| Feature-complete RC | Not yet (Phase 4 persistence/export still open) |
-| `v0.1.0` | Target after alpha → rc; see [VERSIONING.md](VERSIONING.md) |
+Every command takes `status`: `said` (default), `inferred` (a default the model filled in), or `open`.
 
-| Milestone | Status | Notes |
-|-----------|--------|-------|
-| Phase 0 (harness) | Done | WS, STT, agent, embedded UI |
-| Phase 1 (command processor) | Done | Typed graph mutations, validation |
-| Phase 2 (ambiguity) | Done (core) | Picker + `graph:resolve`; highlight/copy polish still open |
-| Phase 3 (undo/redo) | Done | `graph:undo` / `graph:redo`, Ctrl/Cmd+Z |
-| Phase 4 (persistence and export) | Planned | Save/load, export |
-| Design context (`set_context`) | Done (core) | Server, agent prompt, UI chip |
-| Audio coexistence | Partial | Tab + sidecar + BlackHole on macOS; signed Aseedo Audio driver later |
-| Session knowledge graph | Planned (~v0.2.0) | Referents and discourse; proposes only, processor commits |
-| v0.1.0 (Phases 0–4) | ~50% | Release after alpha → rc |
+### Gaps
 
-## What works on `main` (if you build it)
+After every batch the server checks the model and sends the findings with the update:
 
-Rough checklist of what is in the tree now, not a product spec:
+| Rule | Fires when |
+|---|---|
+| `ref_to_unstored` | A field points to an entity no store keeps |
+| `unreachable_state` | Nothing moves an entity into a state |
+| `stale_copy` | A transition changes the source of truth but leaves a copy, which lives on until its TTL |
+| `duplicates_on_replay` | At-least-once delivery into a store with no dedupe key |
+| `transit_without_retention` | A queue holds data with no retention set (your replay window) |
+| `field_without_setter` | No component sets a field |
 
-- One `aseedo` binary (server + `audio-capture` subcommand)
-- Web UI with live transcript, mic modes (tab / browser / sidecar), design context chip
-- Moonshine (macOS/Linux) or OpenAI Realtime STT; OpenAI-compatible, Ollama, Codex, or Gemini for commands
-- `set_context`, ambiguity picker, undo/redo, session tokens
-- ~300 architecture glyphs from `.excalidrawlib` sources; keyword rules checked in CI
-- Movable domain nodes, bound edges, layout overrides, user sketch persistence
-- Canvas edits synced back via `graph:patch` / `graph:command`
-- Settings at `~/.config/aseedo/settings.json` (secrets not echoed on the wire)
+The structural checks (orphan nodes, cycles, unreachable services) run in the same pass.
 
-Still missing for v0.1.0: save/load, export, some ambiguity UX, Moonshine vocabulary parity with OpenAI STT, automated runs over `mocks/` transcripts, general hardening.
+## What runs today
+
+- One `aseedo` binary: the server plus an `audio-capture` subcommand for native mic capture.
+- Speech to text with Moonshine (local, macOS/Linux) or OpenAI Realtime. Commands come from OpenAI-compatible APIs, Ollama, Codex, or Gemini.
+- The main UI: live transcript, mic modes, the "Designing …" context chip, the ambiguity picker, undo/redo, and an Excalidraw canvas with about 300 architecture glyphs. You can move nodes and sketch on top.
+- The data model and gap rules in the server, sent on every `graph:update`.
+- A hand-drawn prototype board that draws the data model (see [Prototypes](#prototypes)). The main Excalidraw canvas ignores the data fields for now.
+
+Not done yet: a real voice session that checks the model emits good data commands, the data board on arbitrary systems (its "follow an entity" view still uses fixed positions from the URL shortener example), save/load and export, and our own Moonshine binary.
+
+## Prototypes
+
+The pages under `frontend/prototype-*.html` explore the board without touching the main UI. They run only in the dev server and aren't part of the production build.
+
+| Page | Shows |
+|---|---|
+| `prototype-model.html` | The data board: entity cards, where each copy lives, following one entity through the system, its lifecycle, and red margin notes for gaps. Plays a scripted session; add `?live` to draw the running server's `graph:update` instead |
+| `prototype-ink.html` | A hand-drawn whiteboard with zoom levels and request walkthroughs (latency per hop, totals against a target) |
+| `prototype-renderer.html` | The same zoom and walkthrough ideas on a dark renderer |
+
+Keys on the data board: `1` the data, `2` follow a link, `3` follow a click, `?` ask about gaps. Controls appear when the pointer reaches the bottom edge.
+
+The prototypes use pre-rendered icons (`frontend/src/prototype/glyph-icons.*.json`) so they don't load Excalidraw. `glyph-images.ts` says how to regenerate them after changing a node's glyph.
+
+## Built on [Autopreso](https://github.com/kunchenguid/autopreso)
+
+Aseedo grew out of [Autopreso](https://github.com/kunchenguid/autopreso) by [Kun Chen](https://github.com/kunchenguid). We kept the local-first pieces that already worked: loopback HTTP/WebSocket, 24 kHz PCM, and settings under `~/.config/aseedo/`. Local speech to text still runs Autopreso's `autopreso-moonshine` sidecar until we ship our own. Thanks to Kun and the Autopreso contributors; other credits are in [NOTICE](NOTICE).
 
 ## Quick start (from source)
 
@@ -91,7 +104,7 @@ go build -o aseedo ./cmd/aseedo
 ./aseedo
 ```
 
-Open http://127.0.0.1:3210 (port in [Configuration](#configuration)). Turn the mic on. Try something like: "we are designing a URL shortener", then "add a browser, an API service, and a database; the API calls the database".
+Open http://127.0.0.1:3210 (port in [Configuration](#configuration)). Turn the mic on. Try something like: "we are designing a URL shortener", then "add a browser, an API service, and a database; the API calls the database", then "links live in Postgres and we cache them in Redis for a day".
 
 On Zoom, Teams, or Meet in the same browser, open the gear by the mic and pick Tab audio (default) or Sidecar. Browser mic there can steal the meeting mic or kill screen share.
 
@@ -212,7 +225,7 @@ go build -o aseedo ./cmd/aseedo
 ./aseedo
 ```
 
-Frontend-only: `bun run dev` in `frontend/` proxies `/ws` and `/api` to port 3210.
+Frontend-only: `bun run dev` in `frontend/` proxies `/ws` and `/api` to port 3210. The prototype pages are served from there, for example http://127.0.0.1:5173/prototype-model.html?live.
 
 CI runs `check-glyph-keywords.mjs`, builds the frontend, checks `dist/`, then `go vet` and `go test ./...`.
 

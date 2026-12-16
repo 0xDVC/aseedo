@@ -4,6 +4,8 @@ Copyright (c) 2026 The Aseedo Authors
 Third-party components bundled or used by this project include, among others:
 
   - @excalidraw/excalidraw — MIT License
+  - Virgil font (frontend/src/prototype/fonts/Virgil-Regular.woff2), copied from
+    @excalidraw/excalidraw — SIL Open Font License 1.1; see https://github.com/excalidraw/virgil
   - Architecture glyph libraries under frontend/public/architecture-glyphs/sources/
     — each .excalidrawlib file retains the license terms of its original author;
       see Excalidraw community libraries and the file metadata where provided.
