@@ -33,7 +33,8 @@ export function build(cmds: Cmd[]) {
   const places = new Map<string, { entity: string; nodeId: string; as: string; attrs: Record<string, string>; attrStatus: Record<string, Status>; status: Status }>();
   const access: Extract<Cmd, { type: "set_access" }>[] = [];
   const states = new Map<string, { entity: string; state: string; initial: boolean }>();
-  const transitions: Extract<Cmd, { type: "add_transition" }>[] = [];
+  // Upserted by entity, from, and to, as the server does, so restating a transition corrects it.
+  const transitions = new Map<string, Extract<Cmd, { type: "add_transition" }>>();
   const questions: Extract<Cmd, { type: "add_question" }>[] = [];
   for (const c of cmds) {
     const status = c.status ?? "said";
@@ -45,11 +46,11 @@ export function build(cmds: Cmd[]) {
       case "set_placement_attribute": { const p = places.get(`${c.entity}@${c.nodeId}`); if (p) { p.attrs[c.key] = c.value; p.attrStatus[c.key] = status; } break; }
       case "set_access": access.push(c); break;
       case "add_state": states.set(`${c.entity}:${c.state}`, { entity: c.entity, state: c.state, initial: !!c.initial }); break;
-      case "add_transition": transitions.push(c); break;
+      case "add_transition": transitions.set(`${c.entity}:${c.from}>${c.to}`, c); break;
       case "add_question": questions.push(c); break;
     }
   }
-  return { entities, fields, rels, places: [...places.values()], access, states: [...states.values()], transitions, questions };
+  return { entities, fields, rels, places: [...places.values()], access, states: [...states.values()], transitions: [...transitions.values()], questions };
 }
 export type Model = ReturnType<typeof build>;
 
