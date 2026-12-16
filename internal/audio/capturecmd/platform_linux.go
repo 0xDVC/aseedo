@@ -21,6 +21,8 @@ func captureBackendNote() string {
 	return "ffmpeg pulse/alsa (install ffmpeg and PulseAudio or PipeWire)"
 }
 
+// defaultSidecarDevice is the PulseAudio/PipeWire default source, as on macOS where the
+// voice input wins over a loopback device named in ASEEDO_AUDIO_VIRTUAL_DEVICE.
 func defaultSidecarDevice() string {
-	return ""
+	return "default"
 }
